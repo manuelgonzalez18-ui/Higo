@@ -121,6 +121,39 @@ begin
 end;
 $$;
 
+-- A project can start in planning without a signed agreement.
+-- Attach its contract reference later, only once, before any partner payout is approved.
+create or replace function public.admin_attach_municipal_financing_contract(
+    p_project_id uuid, p_contract_reference text
+)
+returns void
+language plpgsql security definer
+set search_path = ''
+as $
+declare
+    v_updated uuid;
+begin
+    perform public.higo_assert_admin('manage_memberships',true);
+    if char_length(btrim(coalesce(p_contract_reference,''))) < 6 then
+        raise exception 'signed_contract_reference_required' using errcode='22023';
+    end if;
+
+    update public.higo_municipal_financing_projects
+    set contract_reference=btrim(p_contract_reference)
+    where id=p_project_id and contract_reference is null
+    returning id into v_updated;
+
+    if v_updated is null then
+        raise exception 'project_not_found_or_contract_already_registered'
+            using errcode='23514';
+    end if;
+
+    insert into public.admin_audit_log(actor_id,action,entity_type,entity_id,after_data)
+    values(auth.uid(),'financing.contract_registered','municipal_financing_project',
+           p_project_id::text,jsonb_build_object('contract_reference',btrim(p_contract_reference)));
+end;
+$;
+
 create or replace function public.admin_register_municipal_finance_entry(
     p_project_id uuid,
     p_kind text,
@@ -334,6 +367,8 @@ $$;
 
 revoke execute on function public.admin_open_municipal_financing_project(bigint,text,text,text)
 from public,anon,authenticated;
+revoke execute on function public.admin_attach_municipal_financing_contract(uuid,text)
+from public,anon,authenticated;
 revoke execute on function public.admin_register_municipal_finance_entry(uuid,text,date,numeric,text,text,text,numeric,date,text)
 from public,anon,authenticated;
 revoke execute on function public.admin_review_municipal_finance_entry(uuid,boolean,text)
@@ -342,6 +377,8 @@ revoke execute on function public.admin_municipal_finance_overview(uuid)
 from public,anon,authenticated;
 
 grant execute on function public.admin_open_municipal_financing_project(bigint,text,text,text)
+to authenticated;
+grant execute on function public.admin_attach_municipal_financing_contract(uuid,text)
 to authenticated;
 grant execute on function public.admin_register_municipal_finance_entry(uuid,text,date,numeric,text,text,text,numeric,date,text)
 to authenticated;
