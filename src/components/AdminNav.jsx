@@ -11,6 +11,7 @@ const ITEMS = [
     { to: '/admin/drivers', label: 'Drivers y membresías', icon: 'badge', group: 'Principal', permissions: ['manage_memberships', 'manage_drivers'] },
     { to: '/admin/analytics', label: 'Analítica', icon: 'monitoring', group: 'Principal', permissions: ['view_analytics'] },
     { to: '/admin/municipal-revenue', label: 'Ingresos por municipio', icon: 'account_balance_wallet', group: 'Principal', permissions: ['view_analytics'] },
+    { to: '/admin/municipal-financing', label: 'Inversión territorial', icon: 'receipt_long', group: 'Principal', permissions: ['view_analytics'] },
     { to: '/admin/rides', label: 'Viajes', icon: 'route', group: 'Operación', permissions: ['manage_operations'], hardReload: true },
     { to: '/admin/deliveries', label: 'Envíos', icon: 'inventory_2', group: 'Operación', permissions: ['manage_operations'] },
     { to: '/admin/disputes', label: 'Disputas', icon: 'report', group: 'Operación', permissions: ['manage_disputes'] },
