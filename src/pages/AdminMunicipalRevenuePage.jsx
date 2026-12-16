@@ -118,7 +118,8 @@ export default function AdminMunicipalRevenuePage() {
         operationalRows.filter(row => visible(row.municipality_id)), [operationalRows, visible]);
     const opsTotals = useMemo(() => visibleOperationalRows.reduce((acc, r) => {
         for (const field of [
-            'drivers_registered', 'drivers_online', 'drivers_with_membership',
+            'drivers_registered', 'drivers_moto', 'drivers_car', 'drivers_van',
+            'drivers_online', 'drivers_with_membership',
             'driver_applications', 'rides_requested', 'rides_accepted',
             'rides_completed', 'rides_cancelled', 'passengers_with_requests',
             'deliveries_requested', 'deliveries_completed', 'deliveries_cancelled',
@@ -218,7 +219,8 @@ export default function AdminMunicipalRevenuePage() {
     };
 
     const exportCsv = () => {
-        const header = ['Municipio', 'Conductores registrados', 'Conductores online', 'Con membresía vigente',
+        const header = ['Municipio', 'Conductores registrados', 'Motos', 'Carros', 'Camionetas',
+            'Conductores online', 'Con membresía vigente',
             'Solicitudes de drivers', 'Usuarios que solicitaron viajes', 'Viajes solicitados',
             'Viajes aceptados', 'Viajes completados', 'Viajes cancelados',
             'Envíos solicitados', 'Envíos completados', 'Envíos cancelados',
@@ -229,7 +231,8 @@ export default function AdminMunicipalRevenuePage() {
         const values = visibleOperationalRows.map(r => {
             const m = byMunicipality.get(r.municipality_id ?? 'unknown') || {};
             return [
-                r.municipality, r.drivers_registered, r.drivers_online, r.drivers_with_membership,
+                r.municipality, r.drivers_registered, r.drivers_moto, r.drivers_car, r.drivers_van,
+                r.drivers_online, r.drivers_with_membership,
                 r.driver_applications, r.passengers_with_requests, r.rides_requested,
                 r.rides_accepted, r.rides_completed, r.rides_cancelled,
                 r.deliveries_requested, r.deliveries_completed, r.deliveries_cancelled,
@@ -301,6 +304,9 @@ export default function AdminMunicipalRevenuePage() {
                         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
                             {[
                                 ['Conductores registrados', opsTotals.drivers_registered],
+                                ['Motos registradas', opsTotals.drivers_moto],
+                                ['Carros registrados', opsTotals.drivers_car],
+                                ['Camionetas registradas', opsTotals.drivers_van],
                                 ['Conductores online', opsTotals.drivers_online],
                                 ['Membresías vigentes (drivers)', opsTotals.drivers_with_membership],
                                 ['Solicitudes de drivers', opsTotals.driver_applications],
@@ -324,7 +330,7 @@ export default function AdminMunicipalRevenuePage() {
                         <div className="overflow-x-auto">
                             <table className="w-full min-w-[1050px] text-sm">
                                 <thead className="text-gray-400">
-                                    <tr>{['Municipio','Drivers','Online','Membresías vigentes',
+                                    <tr>{['Municipio','Drivers','Motos','Carros','Camionetas','Online','Membresías vigentes',
                                         'Solicitudes drivers','Usuarios con viajes','Viajes pedidos','Completados','Cancelados',
                                         'Envíos pedidos','Entregados','Pedidos Shop','Tiendas'].map(h => (
                                         <th key={h} className="text-left p-2">{h}</th>
@@ -335,7 +341,7 @@ export default function AdminMunicipalRevenuePage() {
                                         <tr key={r.municipality_id ?? 'unknown'} className="border-t border-white/10">
                                             <td className="p-2 font-bold">{r.municipality}</td>
                                             {[
-                                                'drivers_registered','drivers_online','drivers_with_membership',
+                                                'drivers_registered','drivers_moto','drivers_car','drivers_van','drivers_online','drivers_with_membership',
                                                 'driver_applications','passengers_with_requests','rides_requested',
                                                 'rides_completed','rides_cancelled','deliveries_requested',
                                                 'deliveries_completed','shop_orders','stores_registered',
