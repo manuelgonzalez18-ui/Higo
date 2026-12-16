@@ -30,6 +30,7 @@ test('ledger has multi-currency accounting with evidence and no direct table per
     assert.match(sql, /financial_self_approval_forbidden/);
     assert.match(sql, /capital_recovery_exceeds_documented_contributions/);
     assert.match(sql, /signed_contract_reference_required_for_partner_payments/);
+    assert.match(sql, /admin_attach_municipal_financing_contract/);
 });
 
 test('admin UI separates municipal income from investment cost and recovery tracking', async () => {
@@ -41,6 +42,8 @@ test('admin UI separates municipal income from investment cost and recovery trac
     assert.match(page, /admin_municipal_finance_overview/);
     assert.match(page, /admin_register_municipal_finance_entry/);
     assert.match(page, /admin_review_municipal_finance_entry/);
+    assert.match(page, /admin_attach_municipal_financing_contract/);
+    assert.match(page, /Exportar CSV/);
     assert.match(page, /capital_usd/);
     assert.match(page, /principal_pending_usd/);
     assert.match(page, /No calcula utilidad fiscal, dividendos ni obligaciones/);
