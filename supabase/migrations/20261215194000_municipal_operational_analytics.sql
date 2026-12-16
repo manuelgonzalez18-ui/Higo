@@ -336,6 +336,9 @@ begin
     ), d as (
         select a.municipality_id,
             count(*)::integer as drivers_registered,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('moto','motorcycle','motocicleta'))::integer as drivers_moto,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('carro','car','auto','standard'))::integer as drivers_car,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('van','camioneta','pickup'))::integer as drivers_van,
             count(*) filter (
                 where p.status='online' and p.updated_at > now()-interval '90 seconds'
             )::integer as drivers_online,
@@ -349,6 +352,9 @@ begin
         group by a.municipality_id
     ), unknown_drivers as (
         select count(*)::integer as drivers_registered,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('moto','motorcycle','motocicleta'))::integer as drivers_moto,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('carro','car','auto','standard'))::integer as drivers_car,
+            count(*) filter(where lower(coalesce(nullif(p.vehicle_type,''),p.vehicle_model,'')) in ('van','camioneta','pickup'))::integer as drivers_van,
             count(*) filter (
                 where p.status='online' and p.updated_at > now()-interval '90 seconds'
             )::integer as drivers_online,
@@ -403,6 +409,12 @@ begin
         'drivers_registered',coalesce(
             case when regions.municipality_id is null then ud.drivers_registered
                  else d.drivers_registered end,0),
+        'drivers_moto',coalesce(
+            case when regions.municipality_id is null then ud.drivers_moto else d.drivers_moto end,0),
+        'drivers_car',coalesce(
+            case when regions.municipality_id is null then ud.drivers_car else d.drivers_car end,0),
+        'drivers_van',coalesce(
+            case when regions.municipality_id is null then ud.drivers_van else d.drivers_van end,0),
         'drivers_online',coalesce(
             case when regions.municipality_id is null then ud.drivers_online
                  else d.drivers_online end,0),
