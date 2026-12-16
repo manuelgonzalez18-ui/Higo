@@ -83,9 +83,14 @@ begin
     from public.coverage_zones z where id=p_zone_id for update;
     if not found then raise exception 'coverage_zone_not_found' using errcode='22023'; end if;
 
+    -- First set the association (which clears any previous verification).
     update public.coverage_zones
-       set reporting_municipality_id=p_municipality_id,
-           reporting_verified=true
+       set reporting_municipality_id=p_municipality_id
+     where id=p_zone_id;
+
+    -- Then certify without modifying the circular geometry or municipality.
+    update public.coverage_zones
+       set reporting_verified=true
      where id=p_zone_id;
 
     insert into public.admin_audit_log(
