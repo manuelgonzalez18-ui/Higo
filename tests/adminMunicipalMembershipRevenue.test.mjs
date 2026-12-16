@@ -34,7 +34,7 @@ test('admin UI provides municipal revenue breakdown and assignment controls', as
     const nav = await read('src/components/AdminNav.jsx');
     const page = await read('src/pages/AdminMunicipalRevenuePage.jsx');
     assert.match(app, /path="\/admin\/municipal-revenue"/);
-    assert.match(nav, /Ingresos por municipio/);
+    assert.match(nav, /Analítica municipal/);
     assert.match(page, /admin_municipal_membership_revenue/);
     assert.match(page, /admin_assign_driver_municipality/);
     assert.match(page, /admin_create_higo_municipality/);
