@@ -31,6 +31,42 @@ alter table public.orders
 create index if not exists idx_orders_reporting_municipality_created
     on public.orders(reporting_municipality_id,created_at desc);
 
+-- Drivers and customers must never be able to rewrite historical town tags.
+-- These checks run as the caller (SECURITY INVOKER, never SECURITY DEFINER).
+create or replace function public.higo_restrict_operational_territory_updates()
+returns trigger
+language plpgsql set search_path=''
+as $
+begin
+    if new.reporting_municipality_id is distinct from old.reporting_municipality_id then
+        if tg_table_name in ('rides','orders')
+           or current_user not in ('postgres','supabase_admin','service_role') then
+            raise exception 'operational_territory_snapshot_is_immutable'
+                using errcode='23514';
+        end if;
+    end if;
+    return new;
+end;
+$;
+revoke execute on function public.higo_restrict_operational_territory_updates()
+from public,anon,authenticated;
+drop trigger if exists trg_higo_ride_reporting_territory_immutable on public.rides;
+create trigger trg_higo_ride_reporting_territory_immutable
+before update of reporting_municipality_id on public.rides
+for each row execute function public.higo_restrict_operational_territory_updates();
+drop trigger if exists trg_higo_order_reporting_territory_immutable on public.orders;
+create trigger trg_higo_order_reporting_territory_immutable
+before update of reporting_municipality_id on public.orders
+for each row execute function public.higo_restrict_operational_territory_updates();
+drop trigger if exists trg_higo_store_reporting_territory_restricted on public.stores;
+create trigger trg_higo_store_reporting_territory_restricted
+before update of reporting_municipality_id on public.stores
+for each row execute function public.higo_restrict_operational_territory_updates();
+drop trigger if exists trg_higo_application_reporting_territory_restricted on public.driver_applications;
+create trigger trg_higo_application_reporting_territory_restricted
+before update of reporting_municipality_id on public.driver_applications
+for each row execute function public.higo_restrict_operational_territory_updates();
+
 -- A circular coverage zone is NOT, by itself, a municipality boundary.
 -- Administrative certification is required separately; all existing zones
 -- remain unverified (e.g. Higuerote currently uses a wide operational radius).
@@ -39,6 +75,11 @@ returns trigger
 language plpgsql set search_path=''
 as $$
 begin
+    -- Only the audited admin RPC may enable reporting verification.
+    if new.reporting_verified and not old.reporting_verified
+       and current_user not in ('postgres','supabase_admin','service_role') then
+        raise exception 'zone_boundary_verification_requires_audit' using errcode='42501';
+    end if;
     if new.center_lat is distinct from old.center_lat
        or new.center_lng is distinct from old.center_lng
        or new.radius_km is distinct from old.radius_km
