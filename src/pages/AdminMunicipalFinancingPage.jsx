@@ -19,6 +19,11 @@ const TYPES = [
 ];
 const titleKind = kind => TYPES.find(([id]) => id === kind)?.[1] || kind;
 const dateISO = () => new Date().toISOString().slice(0, 10);
+const csvCell = v => {
+    const value = String(v ?? '');
+    const safe = /^\\s*[=+@-]/.test(value) ? "'" + value : value;
+    return '"' + safe.replace(/"/g, '""') + '"';
+};
 
 const Card = ({ label, value, detail }) => (
     <div className="bg-[#1A1F2E] border border-white/10 rounded-2xl p-4">
@@ -146,6 +151,25 @@ export default function AdminMunicipalFinancingPage() {
         await refresh();
     };
 
+    const exportEntries = () => {
+        if (!entries.length || !selectedProject) return;
+        const heading = ['Fecha', 'Tipo', 'Moneda', 'Monto original', 'Tasa VES/USD',
+            'Equivalente contable USD', 'Referencia', 'Descripción', 'Estado', 'Fecha revisión'];
+        const data = entries.map(item => [
+            item.occurred_on, titleKind(item.kind), item.currency, item.amount_original,
+            item.bcv_rate, item.amount_usd, item.document_reference,
+            item.description, item.status, item.reviewed_at,
+        ]);
+        const content = '\\uFEFF' + [heading, ...data]
+            .map(row => row.map(csvCell).join(',')).join('\\r\\n');
+        const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'higo_inversion_territorial_' + selectedProject + '.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+    };
+
     return (
         <div className="min-h-screen bg-[#0F1014] text-white p-4 md:p-8">
             <AdminNav />
@@ -268,7 +292,13 @@ export default function AdminMunicipalFinancingPage() {
 
             {selectedProject && (
                 <section className="bg-[#1A1F2E] border border-white/10 rounded-2xl p-5 overflow-x-auto">
-                    <h2 className="font-black mb-3">Movimientos y revisión</h2>
+                    <div className="flex justify-between items-center gap-3 mb-3">
+                        <h2 className="font-black">Movimientos y revisión</h2>
+                        <button type="button" onClick={exportEntries} disabled={!entries.length}
+                            className="px-3 py-2 rounded-lg bg-cyan-700 text-xs font-bold disabled:opacity-40">
+                            Exportar CSV
+                        </button>
+                    </div>
                     <table className="w-full min-w-[920px] text-sm">
                         <thead className="text-gray-400">
                             <tr>{['Fecha','Movimiento','Monto original','Base USD','Documento','Estado','Revisión'].map(h =>
