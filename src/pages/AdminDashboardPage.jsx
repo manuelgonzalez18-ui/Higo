@@ -131,6 +131,7 @@ export default function AdminDashboardPage() {
                                 <Action to="/admin/deliveries" icon="inventory_2" title="Operación de envíos" detail="Seguimiento, evidencia y reclamos de entregas." />
                                 <Action to="/admin/analytics" icon="monitoring" title="Analítica del negocio" detail="Renovación, ingreso medio, membresías y volumen de viajes separados." />
                                 <Action to="/admin/municipal-revenue" icon="account_balance_wallet" title="Ingresos por municipio" detail="Cobros bancarios validados y registros pendientes de conciliación, separados por territorio." />
+                                <Action to="/admin/municipal-financing" icon="receipt_long" title="Inversión territorial" detail="Aportaciones, gastos y recuperación del capital con aprobación y respaldo documental." />
                                 <Action to="/admin/pricing" icon="tune" title="Configuración operativa" detail="Tarifas sugeridas, reglas y zonas de cobertura." />
                             </div>
                         </section>
