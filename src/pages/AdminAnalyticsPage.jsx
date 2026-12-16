@@ -94,7 +94,7 @@ export default function AdminAnalyticsPage() {
             ) : data && (
                 <div className="space-y-7">
                     <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
-                        <Card label="Ingresos por membresías" value={money(data.membershipRevenue)} note={`${data.payments || 0} pagos registrados`} icon="payments" tone="bg-emerald-600" />
+                        <Card label="Membresías registradas (revisar)" value={money(data.membershipRevenue)} note={`${data.payments || 0} pagos registrados`} icon="payments" tone="bg-emerald-600" />
                         <Card label="Drivers que pagaron" value={data.payingDrivers || 0} note={`Promedio ${money(data.averageRevenuePerDriver)}`} icon="badge" tone="bg-blue-600" />
                         <Card label="Tasa de renovación" value={`${Number(data.renewalRate || 0).toFixed(1)}%`} note="Drivers con más de un pago en el período" icon="autorenew" tone="bg-violet-600" />
                         <Card label="Membresías vigentes" value={data.activeMemberships || 0} note="Incluye por vencer y excepciones temporales" icon="verified" tone="bg-teal-600" />
@@ -117,12 +117,12 @@ export default function AdminAnalyticsPage() {
                     )}
 
                     <div className="grid xl:grid-cols-2 gap-5">
-                        <Bars title="Ingreso diario de Higo" subtitle="Solo pagos de membresías de Higo Drivers." rows={membershipRows} valueKey="revenue" label={(value, row) => `${money(value)} · ${row.payments || 0}`} tone="bg-emerald-500" />
+                        <Bars title="Ingreso diario de Higo" subtitle="Solo registros de membresías; algunos importes históricos requieren revisión de moneda." rows={membershipRows} valueKey="revenue" label={(value, row) => `${money(value)} · ${row.payments || 0}`} tone="bg-emerald-500" />
                         <Bars title="Volumen de viajes" subtitle="Dinero pagado entre pasajeros y drivers. No es ingreso de Higo." rows={tripRows} valueKey="volume" label={(value, row) => `${money(value)} · ${row.rides || 0}`} tone="bg-blue-500" />
                     </div>
 
                     <section className="bg-amber-500/10 border border-amber-500/25 rounded-2xl p-5">
-                        <div className="flex gap-3"><span className="material-symbols-outlined text-amber-400">info</span><div><p className="font-bold text-amber-200">Lectura financiera correcta</p><p className="text-sm text-amber-100/70 mt-1">Higo no cobra comisión por los viajes. El volumen pertenece a la relación pasajero–driver; los ingresos propios se calculan desde las membresías.</p></div></div>
+                        <div className="flex gap-3"><span className="material-symbols-outlined text-amber-400">info</span><div><p className="font-bold text-amber-200">Lectura financiera correcta</p><p className="text-sm text-amber-100/70 mt-1">Higo no cobra comisión por los viajes. El volumen pertenece al pasajero y al conductor. Parte del historial de membresías contiene montos en bolívares etiquetados como USD; no uses los totales globales para liquidar utilidades hasta conciliar esos datos. Consulta Ingresos por municipio para separar pagos bancarios validados, registros administrativos y excepciones.</p></div></div>
                     </section>
                 </div>
             )}
