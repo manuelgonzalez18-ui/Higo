@@ -34,6 +34,10 @@ rendimiento al socio. Las dos etapas de la propuesta de asociación son:
   aprobarlo. Los movimientos aprobados no se pueden editar ni borrar
   desde el cliente. Las correcciones contables requieren
   procedimiento independiente con auditoría.
+- Un proyecto puede abrirse sin contrato definitivo para preparar la expansión.
+  Para que una devolución de capital o rendimiento sea aprobable, debe
+  registrarse luego la referencia del acuerdo firmado (una sola vez, con
+  auditoría), conservando la copia original fuera del panel.
 - La aprobación de devolución de capital nunca puede superar el
   capital aportado y aprobado. Las aprobaciones de devolución de capital
   y rendimiento exigen referencia contractual previamente registrada.
