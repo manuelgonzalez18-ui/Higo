@@ -81,6 +81,8 @@ create table if not exists public.payment_reports (
     sender_phone text,
     amount_reported numeric(14,2),
     amount_real numeric(14,2),
+    -- Historically present in production; needed to link Banesco confirmations.
+    membership_id bigint,
     trn_date date,
     banesco_status text,
     status text not null default 'pending',
