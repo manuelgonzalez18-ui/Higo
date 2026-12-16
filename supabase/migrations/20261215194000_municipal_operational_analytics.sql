@@ -36,7 +36,7 @@ create index if not exists idx_orders_reporting_municipality_created
 create or replace function public.higo_restrict_operational_territory_updates()
 returns trigger
 language plpgsql set search_path=''
-as $
+as $territory_guard$
 begin
     if new.reporting_municipality_id is distinct from old.reporting_municipality_id then
         if tg_table_name in ('rides','orders')
@@ -47,7 +47,7 @@ begin
     end if;
     return new;
 end;
-$;
+$territory_guard$;
 revoke execute on function public.higo_restrict_operational_territory_updates()
 from public,anon,authenticated;
 drop trigger if exists trg_higo_ride_reporting_territory_immutable on public.rides;
