@@ -20,6 +20,12 @@ export default function AdminMunicipalRevenuePage() {
     const canAdd = Boolean(context?.permissions?.manage_zones);
     const [days, setDays] = useState(30);
     const [report, setReport] = useState(null);
+    const [operations, setOperations] = useState(null);
+    const [municipalityFilter, setMunicipalityFilter] = useState('all');
+    const [zones, setZones] = useState([]);
+    const [zoneSelections, setZoneSelections] = useState({});
+    const [zoneNote, setZoneNote] = useState('');
+    const [zoneBusy, setZoneBusy] = useState(null);
     const [municipalities, setMunicipalities] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -35,18 +41,24 @@ export default function AdminMunicipalRevenuePage() {
     const refresh = useCallback(async () => {
         setLoading(true);
         setError('');
-        const [result, catalog] = await Promise.all([
+        const [result, catalog, ops, zoneResult] = await Promise.all([
             supabase.rpc('admin_municipal_membership_revenue', { p_days: days }),
             supabase.from('higo_municipalities').select('id, code, name, state, active').order('state').order('name'),
+            supabase.rpc('admin_municipal_operational_kpis', { p_days: days }),
+            canAdd ? supabase.from('coverage_zones')
+                .select('id, name, radius_km, active, reporting_municipality_id, reporting_verified')
+                .order('name') : Promise.resolve({ data: [], error: null }),
         ]);
-        if (result.error || catalog.error) {
-            setError('No se pudo consultar el reporte municipal. Verifica que la migración territorial esté aplicada.');
+        if (result.error || catalog.error || ops.error) {
+            setError('No se pudo consultar la analítica municipal. Verifica que ambas migraciones estén aplicadas.');
         } else {
             setReport(result.data);
+            setOperations(ops.data);
             setMunicipalities(catalog.data || []);
+            if (!zoneResult.error) setZones(zoneResult.data || []);
         }
         setLoading(false);
-    }, [days]);
+    }, [days, canAdd]);
 
     useEffect(() => { refresh(); }, [refresh]);
 
@@ -79,13 +91,31 @@ export default function AdminMunicipalRevenuePage() {
     }, [search, canAssign]);
 
     const rows = useMemo(() => report?.rows || [], [report]);
-    const totals = useMemo(() => rows.reduce((acc, row) => {
+    const operationalRows = useMemo(() => operations?.rows || [], [operations]);
+    const visible = useCallback((id) => municipalityFilter === 'all'
+        || (municipalityFilter === 'unknown' && id == null)
+        || (id != null && String(id) === municipalityFilter), [municipalityFilter]);
+    const visibleMembershipRows = useMemo(() =>
+        rows.filter(row => visible(row.municipality_id)), [rows, visible]);
+    const visibleOperationalRows = useMemo(() =>
+        operationalRows.filter(row => visible(row.municipality_id)), [operationalRows, visible]);
+    const opsTotals = useMemo(() => visibleOperationalRows.reduce((acc, r) => {
+        for (const field of [
+            'drivers_registered', 'drivers_online', 'drivers_with_membership',
+            'driver_applications', 'rides_requested', 'rides_accepted',
+            'rides_completed', 'rides_cancelled', 'passengers_with_requests',
+            'deliveries_requested', 'deliveries_completed', 'deliveries_cancelled',
+            'shop_orders', 'shop_orders_completed', 'stores_registered'
+        ]) acc[field] = (acc[field] || 0) + Number(r[field] || 0);
+        return acc;
+    }, {}), [visibleOperationalRows]);
+    const totals = useMemo(() => visibleMembershipRows.reduce((acc, row) => {
         acc.verified += Number(row.bank_validated_usd || 0);
         acc.manual += Number(row.admin_unreconciled_usd || 0);
         acc.review += Number(row.needs_review_payments || 0);
         acc.unassigned += row.municipality_id == null ? Number(row.memberships || 0) : 0;
         return acc;
-    }, { verified: 0, manual: 0, review: 0, unassigned: 0 }), [rows]);
+    }, { verified: 0, manual: 0, review: 0, unassigned: 0 }), [visibleMembershipRows]);
 
     const saveAssignment = async (driverId) => {
         if (!selected[driverId] || !canAssign) return;
@@ -115,20 +145,57 @@ export default function AdminMunicipalRevenuePage() {
         refresh();
     };
 
+    const verifyZone = async (zone) => {
+        const municipalityId = Number(zoneSelections[zone.id]);
+        if (!canAdd || !municipalityId || zoneBusy || zoneNote.trim().length < 20) {
+            setError('Selecciona un municipio y documenta cómo verificaste el límite territorial.');
+            return;
+        }
+        const confirmed = window.confirm(
+            '¿Comprobaste que TODO el círculo de esta zona de cobertura está dentro del municipio seleccionado? ' +
+            'Una zona de operación no equivale automáticamente a su límite político. No continuar si hay dudas.'
+        );
+        if (!confirmed) return;
+        setZoneBusy(zone.id); setError(''); setNotice('');
+        const { error: err } = await supabase.rpc('admin_verify_zone_municipality', {
+            p_zone_id: Number(zone.id),
+            p_municipality_id: municipalityId,
+            p_verification_note: zoneNote.trim(),
+        });
+        setZoneBusy(null);
+        if (err) { setError('No se pudo verificar la asociación territorial: ' + err.message); return; }
+        setZoneNote('');
+        setNotice('Zona asociada y auditada para futuras solicitudes. Los servicios anteriores siguen sin asignar.');
+        refresh();
+    };
+
     const exportCsv = () => {
-        const header = ['Municipio', 'Membresías registradas', 'Conductores', 'USD Banesco validado',
-            'Pagos bancarios validados', 'USD administrativo por conciliar',
-            'Registros administrativos', 'Revisiones', 'Cortesías'];
-        const values = rows.map(r => [
-            r.municipality, r.memberships, r.drivers, r.bank_validated_usd,
-            r.bank_validated_payments, r.admin_unreconciled_usd,
-            r.admin_unreconciled_payments, r.needs_review_payments, r.courtesy_memberships,
-        ]);
+        const header = ['Municipio', 'Conductores registrados', 'Conductores online', 'Con membresía vigente',
+            'Solicitudes de drivers', 'Usuarios que solicitaron viajes', 'Viajes solicitados',
+            'Viajes aceptados', 'Viajes completados', 'Viajes cancelados',
+            'Envíos solicitados', 'Envíos completados', 'Envíos cancelados',
+            'Pedidos Shop', 'Tiendas registradas', 'Membresías registradas',
+            'USD Banesco validado', 'Pagos bancarios validados',
+            'USD administrativo por conciliar', 'Revisiones', 'Cortesías'];
+        const byMunicipality = new Map(visibleMembershipRows.map(r => [r.municipality_id ?? 'unknown', r]));
+        const values = visibleOperationalRows.map(r => {
+            const m = byMunicipality.get(r.municipality_id ?? 'unknown') || {};
+            return [
+                r.municipality, r.drivers_registered, r.drivers_online, r.drivers_with_membership,
+                r.driver_applications, r.passengers_with_requests, r.rides_requested,
+                r.rides_accepted, r.rides_completed, r.rides_cancelled,
+                r.deliveries_requested, r.deliveries_completed, r.deliveries_cancelled,
+                r.shop_orders, r.stores_registered, m.memberships || 0,
+                m.bank_validated_usd || 0, m.bank_validated_payments || 0,
+                m.admin_unreconciled_usd || 0, m.needs_review_payments || 0,
+                m.courtesy_memberships || 0,
+            ];
+        });
         const content = '\uFEFF' + [header, ...values].map(row => row.map(csvSafe).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8;' }));
         const a = document.createElement('a');
         a.href = url;
-        a.download = `higo_membresias_por_municipio_${days}dias.csv`;
+        a.download = `higo_analitica_municipal_${days}dias.csv`;
         a.click();
         URL.revokeObjectURL(url);
     };
@@ -138,9 +205,9 @@ export default function AdminMunicipalRevenuePage() {
             <AdminNav />
             <header className="flex flex-wrap justify-between items-start gap-4 mb-6">
                 <div>
-                    <h1 className="text-2xl font-black">Ingresos por municipio</h1>
+                    <h1 className="text-2xl font-black">Analítica municipal de Higo</h1>
                     <p className="text-sm text-gray-400 mt-1">
-                        Membresías atribuidas al municipio operativo en la fecha de pago.
+                        Conductores, usuarios activos, viajes, envíos, comercio y membresías por municipio.
                     </p>
                 </div>
                 <div className="flex gap-2 items-center flex-wrap">
@@ -150,7 +217,16 @@ export default function AdminMunicipalRevenuePage() {
                             {n}d
                         </button>
                     ))}
-                    <button type="button" onClick={exportCsv} disabled={!rows.length}
+                    <select aria-label="Filtrar por municipio" value={municipalityFilter}
+                        onChange={e => setMunicipalityFilter(e.target.value)}
+                        className="bg-[#1A1F2E] border border-white/10 rounded-xl px-3 py-2 text-sm">
+                        <option value="all">Todos los municipios</option>
+                        {municipalities.map(m => <option key={m.id} value={String(m.id)}>
+                            {m.state} · {m.name}
+                        </option>)}
+                        <option value="unknown">Sin asignar</option>
+                    </select>
+                    <button type="button" onClick={exportCsv} disabled={!operationalRows.length}
                         className="rounded-xl px-3 py-2 bg-cyan-600 text-sm font-bold disabled:opacity-40">
                         Exportar CSV
                     </button>
@@ -161,14 +237,73 @@ export default function AdminMunicipalRevenuePage() {
             {notice && <div role="status" className="p-4 mb-4 rounded-xl bg-cyan-500/10 text-cyan-200">{notice}</div>}
 
             <div className="p-4 mb-6 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-100 text-sm">
-                Solo se muestran como validados los cobros con plan en USD y reporte bancario Banesco confirmado.
-                Los registros administrativos quedan por conciliar. Los importes históricos inconsistentes y los pagos sin
-                municipio se separan: no se atribuyen retroactivamente. Esta pantalla muestra ingresos registrados,
-                no utilidad neta ni cantidades pagaderas al inversionista.
+                La atribución territorial de nuevos viajes y envíos se realiza por el origen únicamente cuando
+                coincide con una sola zona geográfica cuya pertenencia al municipio haya sido verificada.
+                El resto figura como «Sin asignar». No se reubican datos históricos. Las personas usuarias se
+                cuentan por solicitudes realizadas, no por domicilio declarado. Los ingresos de membresías
+                se muestran separados del volumen de viajes y de los pedidos de comercio.
             </div>
 
             {loading ? <p className="py-10 text-gray-400">Consultando movimientos...</p> : (
                 <>
+                    <section className="bg-[#1A1F2E] rounded-2xl border border-white/10 p-5 mb-7">
+                        <h2 className="font-black mb-1">Operación y adopción</h2>
+                        <p className="text-xs text-gray-500 mb-4">Conductores y tiendas: situación actual. Viajes, solicitudes,
+                            envíos y pedidos: creados en los últimos {days} días, según su estado más reciente.</p>
+                        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
+                            {[
+                                ['Conductores registrados', opsTotals.drivers_registered],
+                                ['Conductores online', opsTotals.drivers_online],
+                                ['Membresías vigentes (drivers)', opsTotals.drivers_with_membership],
+                                ['Solicitudes de drivers', opsTotals.driver_applications],
+                                ['Usuarios con solicitudes de viaje', opsTotals.passengers_with_requests],
+                                ['Viajes solicitados', opsTotals.rides_requested],
+                                ['Viajes aceptados', opsTotals.rides_accepted],
+                                ['Viajes completados', opsTotals.rides_completed],
+                                ['Viajes cancelados', opsTotals.rides_cancelled],
+                                ['Envíos solicitados', opsTotals.deliveries_requested],
+                                ['Envíos completados', opsTotals.deliveries_completed],
+                                ['Envíos cancelados', opsTotals.deliveries_cancelled],
+                                ['Pedidos Higo Shop', opsTotals.shop_orders],
+                                ['Tiendas registradas', opsTotals.stores_registered],
+                            ].map(([label, count]) => (
+                                <div key={label} className="bg-[#0F1014] border border-white/10 rounded-xl p-3">
+                                    <p className="text-xs text-gray-400 min-h-[34px]">{label}</p>
+                                    <p className="text-xl font-black">{count || 0}</p>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full min-w-[1050px] text-sm">
+                                <thead className="text-gray-400">
+                                    <tr>{['Municipio','Drivers','Online','Membresías vigentes',
+                                        'Solicitudes drivers','Usuarios con viajes','Viajes pedidos','Completados','Cancelados',
+                                        'Envíos pedidos','Entregados','Pedidos Shop','Tiendas'].map(h => (
+                                        <th key={h} className="text-left p-2">{h}</th>
+                                    ))}</tr>
+                                </thead>
+                                <tbody>
+                                    {visibleOperationalRows.map(r => (
+                                        <tr key={r.municipality_id ?? 'unknown'} className="border-t border-white/10">
+                                            <td className="p-2 font-bold">{r.municipality}</td>
+                                            {[
+                                                'drivers_registered','drivers_online','drivers_with_membership',
+                                                'driver_applications','passengers_with_requests','rides_requested',
+                                                'rides_completed','rides_cancelled','deliveries_requested',
+                                                'deliveries_completed','shop_orders','stores_registered',
+                                            ].map(field => <td key={field} className="p-2">{r[field] || 0}</td>)}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                        <p className="text-xs text-gray-500 mt-3">
+                            Los registros sin municipio no se adjudican artificialmente a Brión. 
+                            «Usuarios con viajes» cuenta usuarios distintos que solicitaron viajes en cada municipio;
+                            una persona puede aparecer en más de uno. Los pedidos de Shop se asignan al municipio de la tienda.
+                        </p>
+                    </section>
+
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
                         {[
                             ['Banesco validado', currency(totals.verified)],
@@ -183,7 +318,7 @@ export default function AdminMunicipalRevenuePage() {
                         ))}
                     </div>
                     <section className="bg-[#1A1F2E] rounded-2xl border border-white/10 p-4 mb-7 overflow-x-auto">
-                        <h2 className="font-black mb-3">Ingresos de membresías por municipio</h2>
+                        <h2 className="font-black mb-3">Membresías por municipio (solo ingresos de Higo)</h2>
                         <table className="w-full min-w-[780px] text-sm">
                             <thead className="text-gray-400">
                                 <tr>{['Municipio', 'Pagos / membresías', 'Banesco validado (USD)', 'Administrativo sin conciliar (USD)', 'Revisión', 'Cortesías'].map(h => (
@@ -191,7 +326,7 @@ export default function AdminMunicipalRevenuePage() {
                                 ))}</tr>
                             </thead>
                             <tbody>
-                                {rows.map(row => (
+                                {visibleMembershipRows.map(row => (
                                     <tr key={row.municipality_id ?? 'unassigned'} className="border-t border-white/10">
                                         <td className="px-3 py-3 font-bold">{row.municipality}</td>
                                         <td className="px-3 py-3">{row.memberships}</td>
@@ -201,7 +336,7 @@ export default function AdminMunicipalRevenuePage() {
                                         <td className="px-3 py-3">{row.courtesy_memberships}</td>
                                     </tr>
                                 ))}
-                                {!rows.length && <tr><td colSpan={6} className="p-6 text-center text-gray-500">
+                                {!visibleMembershipRows.length && <tr><td colSpan={6} className="p-6 text-center text-gray-500">
                                     No hay membresías registradas en el período seleccionado.
                                 </td></tr>}
                             </tbody>
@@ -246,6 +381,46 @@ export default function AdminMunicipalRevenuePage() {
                         ))}
                         {!drivers.length && <p className="text-xs text-gray-500">No hay conductores que coincidan con la búsqueda.</p>}
                     </div>
+                </section>
+            )}
+
+            {canAdd && zones.length > 0 && (
+                <section className="bg-[#1A1F2E] rounded-2xl border border-white/10 p-5 mb-6 space-y-4">
+                    <h2 className="font-black">Verificación de zonas para métricas territoriales</h2>
+                    <p className="text-xs text-amber-200">
+                        Una zona de cobertura no es un límite municipal. En especial, NO asignes
+                        automáticamente a Brión toda la zona de Higuerote de 50 km: podría cubrir
+                        municipios vecinos. Solo habilita una zona después de confirmar que su círculo
+                        está completamente dentro del municipio con evidencia geográfica adecuada.
+                    </p>
+                    {zones.map(zone => (
+                        <div key={zone.id} className="border-t border-white/10 pt-3 space-y-2">
+                            <p className="text-sm font-bold">{zone.name} · radio {zone.radius_km} km
+                                {' '}· {zone.reporting_verified ? 'Verificada' : 'Sin verificar'}
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                <select aria-label={`Municipio para zona ${zone.name}`}
+                                    value={zoneSelections[zone.id] || ''}
+                                    onChange={e => setZoneSelections(prev => ({ ...prev, [zone.id]: e.target.value }))}
+                                    className="bg-[#0F1014] border border-white/10 rounded-xl px-3 py-2 text-sm">
+                                    <option value="">Seleccionar municipio</option>
+                                    {municipalities.map(m => <option key={m.id} value={String(m.id)}>
+                                        {m.state} · {m.name}
+                                    </option>)}
+                                </select>
+                                <button type="button"
+                                    disabled={!!zoneBusy || !zoneSelections[zone.id] || zoneNote.trim().length < 20}
+                                    onClick={() => verifyZone(zone)}
+                                    className="bg-amber-700 px-3 py-2 rounded-xl text-xs font-bold disabled:opacity-40">
+                                    Confirmar verificación
+                                </button>
+                            </div>
+                        </div>
+                    ))}
+                    <textarea rows={2} value={zoneNote}
+                        onChange={e => setZoneNote(e.target.value)}
+                        placeholder="Evidencia de la revisión de límites políticos, fuente y fecha (mínimo 20 caracteres)"
+                        className="w-full bg-[#0F1014] border border-white/10 rounded-xl p-3 text-sm" />
                 </section>
             )}
 
