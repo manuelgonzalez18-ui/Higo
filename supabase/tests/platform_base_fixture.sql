@@ -173,6 +173,32 @@ $$;
 grant execute on function public.is_within_coverage(double precision,double precision)
 to authenticated;
 
+-- Higo Shop tables are managed by the legacy shop installation rather than
+-- by the replayed supabase/migrations/ directory. The CI contract must model
+-- those existing production objects before new municipality columns are added.
+create table if not exists public.stores (
+    id uuid primary key default gen_random_uuid(),
+    owner_id uuid references public.profiles(id) on delete set null,
+    name text not null,
+    address text,
+    latitude double precision,
+    longitude double precision,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+create table if not exists public.orders (
+    id uuid primary key default gen_random_uuid(),
+    customer_id uuid references public.profiles(id) on delete set null,
+    store_id uuid not null references public.stores(id) on delete restrict,
+    driver_id uuid references public.profiles(id) on delete set null,
+    status text not null default 'pending',
+    total numeric(12,2) not null default 0,
+    delivery_fee numeric(12,2) not null default 0,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
 create table if not exists public.support_threads (
     id uuid primary key default gen_random_uuid(),
     user_id uuid references public.profiles(id) on delete cascade,
