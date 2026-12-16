@@ -21,7 +21,7 @@ const titleKind = kind => TYPES.find(([id]) => id === kind)?.[1] || kind;
 const dateISO = () => new Date().toISOString().slice(0, 10);
 const csvCell = v => {
     const value = String(v ?? '');
-    const safe = /^\\s*[=+@-]/.test(value) ? "'" + value : value;
+    const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value;
     return '"' + safe.replace(/"/g, '""') + '"';
 };
 
@@ -160,8 +160,8 @@ export default function AdminMunicipalFinancingPage() {
             item.bcv_rate, item.amount_usd, item.document_reference,
             item.description, item.status, item.reviewed_at,
         ]);
-        const content = '\\uFEFF' + [heading, ...data]
-            .map(row => row.map(csvCell).join(',')).join('\\r\\n');
+        const content = '\uFEFF' + [heading, ...data]
+            .map(row => row.map(csvCell).join(',')).join('\r\n');
         const url = URL.createObjectURL(new Blob([content], { type: 'text/csv;charset=utf-8' }));
         const a = document.createElement('a');
         a.href = url;
