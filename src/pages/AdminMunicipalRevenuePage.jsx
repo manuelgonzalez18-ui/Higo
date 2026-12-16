@@ -18,6 +18,8 @@ export default function AdminMunicipalRevenuePage() {
     const context = useAdminContext();
     const canAssign = Boolean(context?.permissions?.manage_memberships);
     const canAdd = Boolean(context?.permissions?.manage_zones);
+    const canReviewApplications = Boolean(context?.permissions?.manage_drivers);
+    const canReviewStores = Boolean(context?.permissions?.manage_shop);
     const [days, setDays] = useState(30);
     const [report, setReport] = useState(null);
     const [operations, setOperations] = useState(null);
@@ -26,6 +28,11 @@ export default function AdminMunicipalRevenuePage() {
     const [zoneSelections, setZoneSelections] = useState({});
     const [zoneNote, setZoneNote] = useState('');
     const [zoneBusy, setZoneBusy] = useState(null);
+    const [unassignedApps, setUnassignedApps] = useState([]);
+    const [unassignedStores, setUnassignedStores] = useState([]);
+    const [auditChoice, setAuditChoice] = useState({});
+    const [auditNote, setAuditNote] = useState('');
+    const [auditBusy, setAuditBusy] = useState(null);
     const [municipalities, setMunicipalities] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -41,13 +48,21 @@ export default function AdminMunicipalRevenuePage() {
     const refresh = useCallback(async () => {
         setLoading(true);
         setError('');
-        const [result, catalog, ops, zoneResult] = await Promise.all([
+        const [result, catalog, ops, zoneResult, appResult, storeResult] = await Promise.all([
             supabase.rpc('admin_municipal_membership_revenue', { p_days: days }),
             supabase.from('higo_municipalities').select('id, code, name, state, active').order('state').order('name'),
             supabase.rpc('admin_municipal_operational_kpis', { p_days: days }),
             canAdd ? supabase.from('coverage_zones')
                 .select('id, name, radius_km, active, reporting_municipality_id, reporting_verified')
                 .order('name') : Promise.resolve({ data: [], error: null }),
+            canReviewApplications ? supabase.from('driver_applications')
+                .select('id, application_code, city, created_at, status')
+                .is('reporting_municipality_id', null).order('created_at', { ascending: false })
+                .limit(20) : Promise.resolve({ data: [], error: null }),
+            canReviewStores ? supabase.from('stores')
+                .select('id, name, address, created_at')
+                .is('reporting_municipality_id', null).order('created_at', { ascending: false })
+                .limit(20) : Promise.resolve({ data: [], error: null }),
         ]);
         if (result.error || catalog.error || ops.error) {
             setError('No se pudo consultar la analítica municipal. Verifica que ambas migraciones estén aplicadas.');
@@ -56,9 +71,11 @@ export default function AdminMunicipalRevenuePage() {
             setOperations(ops.data);
             setMunicipalities(catalog.data || []);
             if (!zoneResult.error) setZones(zoneResult.data || []);
+            if (!appResult.error) setUnassignedApps(appResult.data || []);
+            if (!storeResult.error) setUnassignedStores(storeResult.data || []);
         }
         setLoading(false);
-    }, [days, canAdd]);
+    }, [days, canAdd, canReviewApplications, canReviewStores]);
 
     useEffect(() => { refresh(); }, [refresh]);
 
@@ -166,6 +183,37 @@ export default function AdminMunicipalRevenuePage() {
         if (err) { setError('No se pudo verificar la asociación territorial: ' + err.message); return; }
         setZoneNote('');
         setNotice('Zona asociada y auditada para futuras solicitudes. Los servicios anteriores siguen sin asignar.');
+        refresh();
+    };
+
+    const assignVerifiedEntity = async (type, id) => {
+        const key = type + ':' + id;
+        const municipalityId = Number(auditChoice[key]);
+        if (!municipalityId || auditNote.trim().length < 12 || auditBusy) {
+            setError('Selecciona el municipio y anota cómo verificaste la ubicación (mínimo 12 caracteres).');
+            return;
+        }
+        if (!window.confirm('¿Verificaste la localidad de este registro con información confiable? ' +
+            'No basta con suponerlo a partir del nombre de la ciudad.')) return;
+        setAuditBusy(key);
+        setError('');
+        setNotice('');
+        const isApp = type === 'application';
+        const { error: err } = await supabase.rpc(
+            isApp ? 'admin_assign_application_reporting_municipality' :
+                'admin_assign_store_reporting_municipality',
+            isApp ? {
+                p_application_id: id, p_municipality_id: municipalityId,
+                p_reason: auditNote.trim(),
+            } : {
+                p_store_id: id, p_municipality_id: municipalityId,
+                p_reason: auditNote.trim(),
+            },
+        );
+        setAuditBusy(null);
+        if (err) { setError(err.message || 'No se pudo verificar el municipio.'); return; }
+        setAuditNote('');
+        setNotice('Ubicación confirmada con auditoría. No se modificaron los servicios históricos.');
         refresh();
     };
 
@@ -382,6 +430,58 @@ export default function AdminMunicipalRevenuePage() {
                         {!drivers.length && <p className="text-xs text-gray-500">No hay conductores que coincidan con la búsqueda.</p>}
                     </div>
                 </section>
+            )}
+
+            {(canReviewApplications || canReviewStores) && (
+                <details className="bg-[#1A1F2E] border border-white/10 rounded-2xl p-5 mb-6">
+                    <summary className="font-black cursor-pointer">Revisión de solicitudes y tiendas sin municipio</summary>
+                    <p className="text-xs text-gray-400 my-3">
+                        Solo se atribuyen registros tras una verificación administrativa.
+                        No se deduce automáticamente el municipio de un texto libre como «Higuerote».
+                        Los datos históricos de viajes o pedidos permanecen intactos.
+                    </p>
+                    <textarea rows={2} value={auditNote}
+                        onChange={e => setAuditNote(e.target.value)}
+                        placeholder="Fuente y justificación de la verificación territorial"
+                        className="w-full bg-[#0F1014] border border-white/10 rounded-xl p-3 text-sm mb-3"/>
+                    {[
+                        ...(canReviewApplications ? unassignedApps.map(a => ({
+                            type: 'application', id: a.id,
+                            label: 'Solicitud ' + (a.application_code || 'sin código') + ' · ' +
+                                (a.city || 'Ciudad no informada'),
+                        })) : []),
+                        ...(canReviewStores ? unassignedStores.map(store => ({
+                            type: 'store', id: store.id,
+                            label: 'Tienda ' + store.name + ' · ' + (store.address || 'Sin dirección'),
+                        })) : []),
+                    ].map(item => {
+                        const key = item.type + ':' + item.id;
+                        return (
+                            <div key={key} className="flex flex-wrap items-center justify-between gap-2 py-2 border-t border-white/10">
+                                <p className="text-xs text-gray-300">{item.label}</p>
+                                <div className="flex gap-2">
+                                    <select aria-label={'Municipio para ' + item.label}
+                                        value={auditChoice[key] || ''}
+                                        onChange={e => setAuditChoice(prev => ({ ...prev, [key]: e.target.value }))}
+                                        className="bg-[#0F1014] border border-white/10 rounded-lg px-2 py-1 text-xs">
+                                        <option value="">Municipio</option>
+                                        {municipalities.map(m => <option key={m.id} value={String(m.id)}>
+                                            {m.state} · {m.name}
+                                        </option>)}
+                                    </select>
+                                    <button type="button" onClick={() => assignVerifiedEntity(item.type, item.id)}
+                                        disabled={!auditChoice[key] || auditNote.trim().length < 12 || !!auditBusy}
+                                        className="bg-violet-600 rounded-lg px-3 py-1 text-xs disabled:opacity-40">
+                                        Confirmar
+                                    </button>
+                                </div>
+                            </div>
+                        );
+                    })}
+                    {!unassignedApps.length && !unassignedStores.length && (
+                        <p className="text-xs text-gray-500">No se encontraron solicitudes o tiendas por revisar.</p>
+                    )}
+                </details>
             )}
 
             {canAdd && zones.length > 0 && (
