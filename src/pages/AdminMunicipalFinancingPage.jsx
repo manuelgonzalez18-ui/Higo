@@ -45,6 +45,7 @@ export default function AdminMunicipalFinancingPage() {
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
     const [userId, setUserId] = useState(null);
+    const [contractInput, setContractInput] = useState('');
     const [projectForm, setProjectForm] = useState({
         municipality_id: '', name: '', partner_label: 'Socio estratégico', contract_reference: '',
     });
@@ -101,6 +102,21 @@ export default function AdminMunicipalFinancingPage() {
         setProjectForm({ municipality_id: '', name: '', partner_label: 'Socio estratégico', contract_reference: '' });
         setMessage('Proyecto creado. Los desembolsos todavía requieren registrar y aprobar sus comprobantes.');
         setSelectedProject(data);
+    };
+
+    const attachContract = async event => {
+        event.preventDefault();
+        if (!canWrite || !selectedProject || busy || current?.contract_reference) return;
+        setBusy(true); setError(''); setMessage('');
+        const { error: err } = await supabase.rpc('admin_attach_municipal_financing_contract', {
+            p_project_id: selectedProject,
+            p_contract_reference: contractInput.trim(),
+        });
+        setBusy(false);
+        if (err) { setError(err.message || 'No se pudo registrar el contrato.'); return; }
+        setContractInput('');
+        setMessage('Referencia del convenio registrada y auditada. Debes conservar la copia firmada.');
+        await refresh();
     };
 
     const addEntry = async event => {
@@ -196,6 +212,32 @@ export default function AdminMunicipalFinancingPage() {
                 </select>
                 {!projects.length && !loading && <p className="text-sm text-gray-500 mt-3">Todavía no hay proyectos de inversión registrados.</p>}
             </section>
+
+            {current && canWrite && !current.contract_reference && (
+                <form onSubmit={attachContract}
+                    className="bg-[#1A1F2E] rounded-2xl border border-white/10 p-4 mb-6 space-y-2">
+                    <h2 className="font-bold">Registrar convenio firmado</h2>
+                    <p className="text-xs text-gray-400">
+                        Puedes abrir el proyecto sin acuerdo firmado. Para registrar como aprobados
+                        pagos de devolución de capital o rendimiento al socio, primero debes guardar
+                        la referencia documental de su convenio. Esta referencia no sustituye el contrato.
+                    </p>
+                    <input className={inputStyle} required minLength={6}
+                        aria-label="Referencia de convenio firmado"
+                        placeholder="Código o referencia del convenio firmado"
+                        value={contractInput}
+                        onChange={e => setContractInput(e.target.value)}/>
+                    <button type="submit" disabled={busy || contractInput.trim().length < 6}
+                        className="bg-violet-600 px-4 py-2 rounded-xl font-bold disabled:opacity-40">
+                        Registrar referencia
+                    </button>
+                </form>
+            )}
+            {current?.contract_reference && (
+                <p className="text-xs text-teal-200 mb-5">
+                    Convenio referenciado: {current.contract_reference}. Comprobar firma y vigencia en archivo privado.
+                </p>
+            )}
 
             {current && (
                 <>
