@@ -30,6 +30,7 @@ const AdminDisputesPage       = lazy(() => import('./pages/AdminDisputesPage'));
 const AdminLoginPage          = lazy(() => import('./pages/AdminLoginPage'));
 const AdminDashboardPage      = lazy(() => import('./pages/AdminDashboardPage'));
 const AdminAnalyticsPage      = lazy(() => import('./pages/AdminAnalyticsPage'));
+const AdminMunicipalRevenuePage = lazy(() => import('./pages/AdminMunicipalRevenuePage'));
 const AdminZonesPage          = lazy(() => import('./pages/AdminZonesPage'));
 const AdminFraudPage          = lazy(() => import('./pages/AdminFraudPage'));
 const AdminDeliveriesPage     = lazy(() => import('./pages/AdminDeliveriesPage'));
@@ -556,6 +557,7 @@ const App = () => {
         <Route path="/admin/promos" element={<AdminGuard><AdminPromoCodesPage /></AdminGuard>} />
         <Route path="/admin/disputes" element={<AdminGuard><AdminDisputesPage /></AdminGuard>} />
         <Route path="/admin/analytics" element={<AdminGuard><AdminAnalyticsPage /></AdminGuard>} />
+        <Route path="/admin/municipal-revenue" element={<AdminGuard><AdminMunicipalRevenuePage /></AdminGuard>} />
         <Route path="/admin/zones" element={<AdminGuard><AdminZonesPage /></AdminGuard>} />
         <Route path="/admin/fraud" element={<AdminGuard><AdminFraudPage /></AdminGuard>} />
         <Route path="/admin/deliveries" element={<AdminGuard><AdminDeliveriesPage /></AdminGuard>} />
