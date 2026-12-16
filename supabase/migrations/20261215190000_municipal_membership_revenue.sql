@@ -57,9 +57,11 @@ language plpgsql security definer
 set search_path = ''
 as $$
 begin
-    select a.municipality_id into new.municipality_id
-    from public.driver_operating_municipalities a
-    where a.driver_id = new.driver_id;
+    new.municipality_id := (
+        select a.municipality_id
+        from public.driver_operating_municipalities a
+        where a.driver_id = new.driver_id
+    );
 
     return new;
 end;
@@ -207,7 +209,13 @@ begin
                     then 'needs_review'
                 when exists (
                     select 1 from public.payment_reports pr
-                    where pr.membership_id=m.id
+                    where (
+                        pr.membership_id=m.id
+                        or (
+                            pr.id::text=m.payment_report_id
+                            and pr.driver_id=m.driver_id
+                        )
+                      )
                       and pr.status='validated'
                       and pr.amount_real > 0
                 ) then 'verified_banesco'
