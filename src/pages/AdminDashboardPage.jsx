@@ -105,8 +105,8 @@ export default function AdminDashboardPage() {
                                 <Link to="/admin/drivers" className="text-sm font-bold text-violet-400 hover:text-violet-300">Gestionar membresías →</Link>
                             </div>
                             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                                <KPI icon="payments" label="Ingresos hoy" value={money(m.membershipRevenueToday)} note="Membresías registradas hoy" tone="bg-emerald-600" />
-                                <KPI icon="calendar_month" label="Ingresos del mes" value={money(m.membershipRevenueMonth)} note="Sin incluir valor de viajes" tone="bg-teal-600" />
+                                <KPI icon="payments" label="Ingresos hoy" value={money(m.membershipRevenueToday)} note="Membresías registradas; totales históricos pendientes de conciliación" tone="bg-emerald-600" />
+                                <KPI icon="calendar_month" label="Ingresos del mes" value={money(m.membershipRevenueMonth)} note="No incluye viajes. Verificar registros históricos en bolívares" tone="bg-teal-600" />
                                 <KPI icon="verified" label="Membresías vigentes" value={m.activeMemberships || 0} note={`${m.expiringSoon || 0} vencen en 7 días`} tone="bg-blue-600" />
                                 <KPI icon="event_busy" label="Vencidas o faltantes" value={m.expiredMemberships || 0} note="Requieren renovación o revisión" tone="bg-amber-600" />
                             </div>
@@ -130,6 +130,7 @@ export default function AdminDashboardPage() {
                                 <Action to="/admin/disputes" icon="report" title="Disputas" detail="Pagos entre pasajero y driver pendientes de resolución." badge={m.openDisputes || 0} />
                                 <Action to="/admin/deliveries" icon="inventory_2" title="Operación de envíos" detail="Seguimiento, evidencia y reclamos de entregas." />
                                 <Action to="/admin/analytics" icon="monitoring" title="Analítica del negocio" detail="Renovación, ingreso medio, membresías y volumen de viajes separados." />
+                                <Action to="/admin/municipal-revenue" icon="account_balance_wallet" title="Ingresos por municipio" detail="Cobros bancarios validados y registros pendientes de conciliación, separados por territorio." />
                                 <Action to="/admin/pricing" icon="tune" title="Configuración operativa" detail="Tarifas sugeridas, reglas y zonas de cobertura." />
                             </div>
                         </section>
