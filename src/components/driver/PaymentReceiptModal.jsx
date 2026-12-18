@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../services/supabase';
+import RideBcvAmount from '../RideBcvAmount';
 import { toast } from '../Toast';
 
 const MAX_QR_FILE_BYTES = 5 * 1024 * 1024;
@@ -218,7 +219,9 @@ const PaymentReceiptModal = ({
                                 ${priceUsd.toFixed(2)} <span className="text-sm font-bold text-gray-400">USD</span>
                             </h2>
 
-                            {isPagoMovil && (
+                            {!isDelivery && <RideBcvAmount key={activeRide.id} price={activeRide.price} />}
+
+                            {isDelivery && isPagoMovil && (
                                 <p className="text-[10px] text-gray-400 mt-2 leading-relaxed max-w-[240px]">
                                     {BOLIVAR_PAYMENT_NOTE}
                                 </p>
