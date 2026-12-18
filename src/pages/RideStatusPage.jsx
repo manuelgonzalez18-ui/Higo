@@ -10,40 +10,7 @@ import { announcePassengerRideState } from '../utils/passengerRideVoice';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
 
-import { getOfficialBcvRate } from '../services/bcv';
-import { rideBcv } from '../utils/rideBcv.mjs';
-
-function RidePaymentAmount({ price }) {
-    const [quote, setQuote] = useState(undefined);
-    useEffect(() => {
-        let active = true;
-        const load = () => getOfficialBcvRate().catch(() => null).then(result => {
-            if (!active) return;
-            setQuote(result ?? null);
-            if (rideBcv(price, result)) clearInterval(retry);
-        });
-        const retry = setInterval(load, 35000);
-        load();
-        return () => { active = false; clearInterval(retry); };
-    }, [price]);
-
-    const bs = rideBcv(price, quote);
-    return (
-        <div className="text-center mb-4" aria-live="polite">
-            <p className="font-bold">Monto a pagar: ${Number(price || 0).toFixed(2)} USD</p>
-            {bs ? (
-                <>
-                    <p className="text-xl font-bold text-emerald-300">Bs. {bs.total}</p>
-                    <p className="text-xs text-gray-300">Tasa BCV · 1 USD = Bs. {bs.rate}</p>
-                </>
-            ) : (
-                <p className="text-xs text-gray-300">
-                    {quote === undefined ? 'Consultando tasa BCV…' : 'Tasa BCV no disponible. Reintentando…'}
-                </p>
-            )}
-        </div>
-    );
-}
+import RideBcvAmount from '../components/RideBcvAmount';
 
 const RideStatusPage = () => {
     const { id } = useParams();
@@ -764,7 +731,10 @@ const RideStatusPage = () => {
                 {ride.status === 'completed' && !isDelivery && !submitted && (
                     <div className="mt-6 pt-6 border-t border-white/10">
                         <h3 className="text-center font-bold mb-2">Confirmación de pago</h3>
-                        <RidePaymentAmount key={ride.id} price={ride.price} />
+                        <div className="text-center mb-4">
+                            <p className="font-bold">Monto a pagar: ${Number(ride.price || 0).toFixed(2)} USD</p>
+                            <RideBcvAmount key={ride.id} price={ride.price} />
+                        </div>
 
                         {!ride.payment_confirmed_by_user ? (
                             <div className="space-y-2">
