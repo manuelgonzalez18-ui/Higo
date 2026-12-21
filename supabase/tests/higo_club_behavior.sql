@@ -3,10 +3,13 @@ begin;
 insert into auth.users(id,email,email_confirmed_at,role,aud)
 select ('ba000000-0010-4000-a100-00000000000'||i)::uuid,'hc-test-'||i||'@example.invalid',now(),'authenticated','authenticated'
 from generate_series(1,6) as i;
-insert into public.profiles(id,full_name,role,status,vehicle_type)
+-- CI's historical fixture has no legacy subscription sync trigger.
+-- Set the same initial state as the active weekly and monthly plans below.
+insert into public.profiles(id,full_name,role,status,vehicle_type,subscription_status)
 select ('ba000000-0010-4000-a100-00000000000'||i)::uuid,'Club test '||i,
   case when i=1 then 'admin' when i in (2,4,6) then 'driver' else 'passenger' end,
-  'offline',case when i=2 then 'moto' else 'standard' end from generate_series(1,6) as i;
+  'offline',case when i=2 then 'moto' else 'standard' end,
+  case when i in (2,4) then 'active' else 'suspended' end from generate_series(1,6) as i;
 insert into public.admin_staff_roles(user_id,staff_role,active)
 values ('ba000000-0010-4000-a100-000000000001','super_admin',true);
 insert into public.driver_memberships(driver_id,plan,period,amount,paid_at,expires_at,status,payment_method)
