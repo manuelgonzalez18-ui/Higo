@@ -31,11 +31,17 @@ export default function ClubPage({view}) {
                 {view === 'catalog' && <Link to="/higo-pay">← Higo Pay</Link>}
                 {view === 'stores' && account && <button className="quiet" onClick={() => supabase.auth.signOut()}>Cerrar sesión</button>}
             </header>
+            {import.meta.env.VITE_HIGO_CLUB_PREVIEW === 'true' && (
+                <p role="note">Entorno de pruebas · Usa solo cuentas de prueba. Los canjes no tienen valor comercial.</p>
+            )}
             {account === undefined ? <p>Verificando sesión…</p> : account
                 ? <Content key={account} view={view} />
                 : <section><h2>{view === 'stores' ? 'Portal de aliados' : 'Acceso al club'}</h2>
                     <p>{view === 'stores' ? 'Usa la cuenta de Higo autorizada para tu sede.' : 'Inicia sesión para continuar.'}</p>
-                    <Link className="hc-link" to={target}>Iniciar sesión</Link></section>}
+                    <Link className="hc-link" to={target}>Iniciar sesión</Link>
+                    {view === 'catalog' && <p><Link to="/club/aliados">Soy comercio aliado</Link></p>}
+                    {view === 'stores' && <p><Link to="/club">Soy conductor</Link></p>}
+                </section>}
         </main>
     </div>;
 }

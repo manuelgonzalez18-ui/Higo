@@ -6,9 +6,10 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import ClubPage from '../src/club/ClubPage';
 
 const rpc = vi.hoisted(() => vi.fn());
+const session = vi.hoisted(() => ({ user: { id: 'fixture' } }));
 vi.mock('../src/services/supabase', () => ({supabase: {
     rpc, auth: {onAuthStateChange(callback) {
-        callback('INITIAL_SESSION', {user:{id:'fixture'}});
+        callback('INITIAL_SESSION', session);
         return {data: {subscription: {unsubscribe() {}}}};
     }}
 }}));
@@ -20,6 +21,7 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-12-18T14:30:00Z'));
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     rpc.mockReset();
+    session.user = {id:'fixture'};
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -28,6 +30,7 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
 });
 async function render(view) {
@@ -40,6 +43,18 @@ const offer = {id:'one', kind:'wash', rate:20, price:500, vehicles:['moto'], rem
     ends:'2026-12-31',title:'Lavado',shop:'Prueba',municipality:'Brión'};
 const catalog = {vehicle:'moto',paid:true,eligible:true,savings:0,history:[],offers:[offer]};
 describe('Higo Club', () => {
+    it.each([
+        ['catalog', '/auth?club=beneficios', '/club/aliados'],
+        ['stores', '/auth?club=aliados', '/club']
+    ])('shows the correct signed-out entry for %s on staging', async (view, login, other) => {
+        session.user = null;
+        vi.stubEnv('VITE_HIGO_CLUB_PREVIEW', 'true');
+        await render(view);
+        expect(container.textContent).toContain('Entorno de pruebas');
+        expect(container.querySelector('section a.hc-link').getAttribute('href')).toBe(login);
+        expect(container.querySelector('section p a').getAttribute('href')).toBe(other);
+        expect(rpc).not.toHaveBeenCalled();
+    });
     it('issues a driver code without sending a price or a driver ID', async () => {
         let claim = null;
         rpc.mockImplementation((_, {p_action}) => {

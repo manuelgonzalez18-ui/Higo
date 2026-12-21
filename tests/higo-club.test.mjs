@@ -1,11 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { clubEntry } from '../src/club/entry.mjs';
 import { cents, money, unavailable, normalizeOffer, reasonFor } from '../src/club/rules.mjs';
 
 const offer = {kind:'wash', vehicles:['moto'], car:'10', moto:'5,00', rate:'20', capacity:'2', starts:'2026-12-01', ends:'2026-12-31', remaining:1};
 const driver = {eligible:true, vehicle:'moto', trips:4, paid:true};
 const event = {...offer, kind:'event', min_trips:5};
+test('club entry opens the catalog or the merchant route on the dedicated host', () => {
+    const url = (path) => new URL(path, 'https://club.higoapp.com');
+    assert.equal(clubEntry(url('/'),true,false),'/#/club');
+    assert.equal(clubEntry(url('/aliados'),true,false),'/#/club/aliados');
+    assert.equal(clubEntry(url('/aliados/?source=qr'),true,false),'/?source=qr#/club/aliados');
+    assert.equal(clubEntry(url('/'),false,true),null);
+});
+test('opt-in preview does not redirect the passenger or driver sites', () => {
+    const preview = new URL('https://sample.vercel.app/');
+    assert.equal(clubEntry(preview,true,true),'/#/club');
+    assert.equal(clubEntry(preview,true,false),null);
+    for (const host of ['higoapp.com','higodriver.com','club.higoapp.com.example.org','vercel.app.example.org']) {
+        assert.equal(clubEntry(new URL('https://'+host),true,true),null);
+    }
+});
+test('deep links, auth callbacks and unknown paths survive a club visit', () => {
+    for (const path of ['/#/admin/club','/#/auth?club=aliados','/#/reset-password','/#access_token=fixture','/cuenta-confirmada','/unmapped']) {
+        assert.equal(clubEntry(new URL(path, 'https://club.higoapp.com'),true,true),null);
+    }
+});
 test('USD prices are entered as exact cents', () => {
     assert.equal(cents('1,09'),109);
     assert.equal(cents('2.5'),250);

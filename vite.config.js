@@ -19,7 +19,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
-    base: './',
+    // The web pilot also boots on /aliados/ before HashRouter takes over.
+    base: env.VITE_HIGO_CLUB_PREVIEW === 'true' ? '/' : './',
     define: {
       'import.meta.env.VITE_SHOP_ENABLED': JSON.stringify(booleanFlag(env.VITE_SHOP_ENABLED)),
       'import.meta.env.VITE_SERVER_SIDE_RIDE_PRICING': JSON.stringify(booleanFlag(env.VITE_SERVER_SIDE_RIDE_PRICING, 'true')),
