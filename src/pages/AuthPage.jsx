@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
 import { supabase, withNetworkRetry } from '../services/supabase';
-import { useNavigate } from 'react-router-dom';
+import { clubEnabled } from '../club/config';
+import { useLocation, useNavigate } from 'react-router-dom';
 import LegalConsentText from '../components/LegalConsentText';
 import { friendlyError } from '../utils/friendlyError';
 import { withTimeout, withRetry } from '../utils/withTimeout';
@@ -65,6 +66,7 @@ const AuthPage = () => {
     const [resetEmail, setResetEmail] = useState('');
     const [resetSending, setResetSending] = useState(false);
     const navigate = useNavigate();
+    const clubTarget = new URLSearchParams(useLocation().search).get('club');
 
     const handlePasswordReset = async (e) => {
         e.preventDefault();
@@ -182,7 +184,11 @@ const AuthPage = () => {
                     console.warn('[AuthPage] register_referral falló (no bloquea el login):', refErr);
                 }
 
-                if (role === 'driver') {
+                if (clubEnabled && clubTarget === 'aliados') {
+                    navigate('/club/aliados', { replace: true });
+                } else if (clubEnabled && clubTarget === 'beneficios' && role === 'driver') {
+                    navigate('/club', { replace: true });
+                } else if (role === 'driver') {
                     navigate('/driver');
                 } else {
                     navigate('/'); // Default to passenger

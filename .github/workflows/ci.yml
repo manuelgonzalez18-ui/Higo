@@ -206,6 +206,14 @@ jobs:
           --set ON_ERROR_STOP=1
           --file supabase/tests/municipal_analytics_behavior.sql
 
+      - name: Test Higo Club redemption and access on the disposable database
+        if: steps.migration_start.outputs.exit_code == '0'
+        env:
+          PGPASSWORD: postgres
+        run: >-
+          psql --host 127.0.0.1 --port 54322 --username postgres --dbname postgres
+          --set ON_ERROR_STOP=1 --file supabase/tests/higo_club_behavior.sql
+
       - name: Run behavioral database assertions
         id: behavior_tests
         if: steps.migration_start.outputs.exit_code == '0'

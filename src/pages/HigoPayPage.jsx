@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { clubEnabled } from '../club/config';
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { supabase } from '../services/supabase';
@@ -510,6 +511,13 @@ export default function HigoPayPage() {
                             ? `${membershipActive ? 'Membresía vigente hasta' : 'La membresía venció el'} ${expiresAt.toLocaleDateString('es-VE')}`
                             : 'Todavía no hay una membresía registrada.'}
                     </p>
+                    {clubEnabled && (
+                        <button type="button" onClick={() => navigate('/club')} className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-cyan-300/10 p-3 text-left text-cyan-200">
+                            <span className="material-symbols-outlined" aria-hidden="true">loyalty</span>
+                            <span className="grow"><strong>Higo Club</strong><span className="block text-xs">Beneficios y ahorro acumulado</span></span>
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    )}
                 </section>
 
                 <section className="grid grid-cols-2 gap-3">

@@ -3,12 +3,14 @@ import { Link, useLocation } from 'react-router-dom';
 import { supabase } from '../services/supabase';
 import { useAdminContext } from '../contexts/AdminContext';
 import { useAdminKeyboardNav } from '../hooks/useAdminKeyboardNav';
+import { clubEnabled } from '../club/config';
 import { FEATURES } from '../config/features';
 
 const ITEMS = [
     { to: '/admin/dashboard', label: 'Resumen', icon: 'dashboard', group: 'Principal', permissions: ['view_dashboard'] },
     { to: '/admin/driver-applications', label: 'Solicitudes drivers', icon: 'assignment_ind', group: 'Principal', permissions: ['manage_drivers'] },
     { to: '/admin/drivers', label: 'Drivers y membresías', icon: 'badge', group: 'Principal', permissions: ['manage_memberships', 'manage_drivers'] },
+    ...(clubEnabled ? [{ to: '/admin/club', label: 'Higo Club', icon: 'loyalty', group: 'Principal', permissions: ['manage_promos'] }] : []),
     { to: '/admin/analytics', label: 'Analítica', icon: 'monitoring', group: 'Principal', permissions: ['view_analytics'] },
     { to: '/admin/municipal-revenue', label: 'Analítica municipal', icon: 'map', group: 'Principal', permissions: ['view_analytics'] },
     { to: '/admin/rides', label: 'Viajes', icon: 'route', group: 'Operación', permissions: ['manage_operations'], hardReload: true },
