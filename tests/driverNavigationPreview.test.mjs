@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
+import { resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
 
 test('heading follows shortest rotation over north', () => {
     assert.equal(normalizeHeading(-10), 350);
@@ -83,4 +83,37 @@ test('failed routing retries at a bounded interval even without movement', () =>
     assert.equal(shouldRefreshRoutingOrigin(pos, pos, 20999, true), false);
     assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, true), true);
     assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, false), false);
+});
+
+test('the new map and vehicle persist online before, during and after a passenger ride', () => {
+    const flags = { enabled: true, supportsPreview: true };
+    const ride = { id: 'test-ride', service_type: 'standard' };
+    const states = [
+        { activeRide: null, navStep: 0, guidance: false },
+        { activeRide: ride, navStep: 1, guidance: true },
+        { activeRide: ride, navStep: 2, guidance: true },
+        { activeRide: ride, navStep: 0, guidance: false },
+        { activeRide: null, navStep: 0, guidance: false },
+        // A stale step without a ride must not activate voice or route guidance.
+        { activeRide: null, navStep: 1, guidance: false },
+    ];
+    for (const { activeRide, navStep, guidance } of states) {
+        assert.deepEqual(resolveDriverNavigationMode({ ...flags, activeRide, navStep }), {
+            navigationStyle: true, navigationPreview: guidance,
+        });
+    }
+});
+
+test('delivery, unsupported map engines and disabled flag retain their existing appearance', () => {
+    const flags = { enabled: true, supportsPreview: true };
+    const legacy = { navigationStyle: false, navigationPreview: false };
+    for (const navStep of [0, 1, 2]) {
+        for (const activeRide of [{ service_type: 'delivery' }, { service_type: 'standard', delivery_info: {} }]) {
+            assert.deepEqual(resolveDriverNavigationMode({ ...flags, activeRide, navStep }), legacy);
+        }
+        for (const activeRide of [null, { service_type: 'standard' }]) {
+            assert.deepEqual(resolveDriverNavigationMode({ ...flags, enabled: false, activeRide, navStep }), legacy);
+            assert.deepEqual(resolveDriverNavigationMode({ ...flags, supportsPreview: false, activeRide, navStep }), legacy);
+        }
+    }
 });

@@ -8,7 +8,7 @@ import { useDriverMembership } from '../hooks/useDriverMembership';
 import { useBackgroundLocation } from '../hooks/useBackgroundLocation';
 import { useDriverActiveTrip } from '../hooks/useDriverActiveTrip';
 import { useVoiceNavigation } from '../hooks/useVoiceNavigation';
-import { previewVoicePrompt } from '../utils/driverNavigationPreview';
+import { previewVoicePrompt, resolveDriverNavigationMode } from '../utils/driverNavigationPreview';
 
 // Modular overlays
 import IncomingRequestCard from '../components/driver/IncomingRequestCard';
@@ -238,9 +238,12 @@ const DriverDashboard = () => {
         lastLocationRef
     } = useBackgroundLocation(profile, isOnline, activeRide, processRequests);
 
-    const navigationPreview = FEATURES.driverNavigationPreview && supportsDriverNavigationPreview
-        && !!activeRide && (navStep === 1 || navStep === 2)
-        && activeRide.service_type !== 'delivery' && !activeRide.delivery_info;
+    const { navigationStyle, navigationPreview } = resolveDriverNavigationMode({
+        enabled: FEATURES.driverNavigationPreview,
+        supportsPreview: supportsDriverNavigationPreview,
+        activeRide,
+        navStep,
+    });
     // Ignore instructions from the previous leg until the map returns the current route.
     const displayedNavInfo = navigationPreview && (
         navInfo?.navigationRideId !== activeRide?.id || navInfo?.navigationStep !== navStep
@@ -686,6 +689,7 @@ const DriverDashboard = () => {
                     onRouteData={routeDataHandler}
                     routeColor={navigationPreview && navStep === 1 ? "#2563EB" : navStep === 1 ? "#22C55E" : "#8A2BE2"}
                     navigationPreview={navigationPreview}
+                    navigationStyle={navigationStyle}
                     isDriver={true}
                     vehicleType={profile?.vehicle_type || 'standard'}
                     enableSimulation={false}

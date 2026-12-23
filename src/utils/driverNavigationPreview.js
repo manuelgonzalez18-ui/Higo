@@ -1,4 +1,14 @@
 // Pure presentation helpers. They never change ride state, pricing or routing mode.
+
+// Keep the driver's approved visual style between passenger trips. Guidance
+// is a separate concern and must never start on the online waiting screen.
+export function resolveDriverNavigationMode({ enabled, supportsPreview, activeRide, navStep }) {
+    const passengerRide = !!activeRide && activeRide.service_type !== 'delivery' && !activeRide.delivery_info;
+    const navigationStyle = !!(enabled && supportsPreview && (!activeRide || passengerRide));
+    const navigationPreview = navigationStyle && passengerRide && (navStep === 1 || navStep === 2);
+    return { navigationStyle, navigationPreview };
+}
+
 const iconByManeuver = {
     'turn-left': 'turn_left', 'turn-right': 'turn_right',
     'turn-slight-left': 'turn_slight_left', 'turn-slight-right': 'turn_slight_right',

@@ -4,7 +4,7 @@ Objetivo: navegación vial legible y de baja distracción, conservando la identi
 
 ## Activación exclusiva en pruebas
 
-El flag de compilación `VITE_DRIVER_NAVIGATION_PREVIEW=true` habilita el prototipo en viajes de pasajeros durante recogida y destino con el motor Google. Por defecto es falso, no exige habilitar APIs adicionales. Mapbox, envíos, pasajeros e inactividad conservan su vista habitual.
+El flag de compilación `VITE_DRIVER_NAVIGATION_PREVIEW=true` habilita el nuevo aspecto del mapa del conductor con el motor Google, también cuando está en línea esperando solicitudes y al finalizar un viaje. La guía de ruta solo se activa durante recogida y destino de viajes de pasajeros. Por defecto es falso, no exige habilitar APIs adicionales. Mapbox, envíos y las pantallas del pasajero conservan su vista habitual.
 
 ```sh
 npm ci --legacy-peer-deps --no-audit --no-fund
@@ -22,7 +22,7 @@ El HUD oculta instrucciones de ruta si el GPS no es reciente o su precisión con
 ## Comprobaciones de aceptación
 
 
-- Viaje de prueba: aceptar, llegar a origen, esperar, iniciar y completar. Confirmar cobro y estado. No usar SOS real en pruebas.
+- Antes de aceptar un viaje, ponerse en línea: comprobar vista satelital, vehículo nuevo según el perfil, botón de recentrado azul, zoom y ausencia de instrucciones, ruta y voz. Viaje de prueba: aceptar, llegar a origen, esperar, iniciar y completar; comprobar que vuelve al mismo diseño nuevo sin una ruta residual. Confirmar cobro y estado. No usar SOS real en pruebas.
 - Conducción en simulación/acompañante: zoom, seguimiento, giro, vista cenital y recentrado; verificar que la cámara no persiga gestos manuales; repetir de día y noche.
 - Ruta por rotonda, desvío y pérdida de señal: comparar la indicación con la ruta y la voz. No dar por válida la guía sin prueba de dispositivo. En la etapa 1, las distancias son aproximaciones de la última respuesta de Directions; no son navegación nativa ni garantizan ajuste al carril.
 - Comprobar mapa en teléfono de gama baja, velocidad cero y velocidad GPS ausente u obsoleta. La lectura debe mostrar — cuando no esté disponible.
@@ -36,7 +36,7 @@ El HUD oculta instrucciones de ruta si el GPS no es reciente o su precisión con
 1. Puerto Encantado/Higuerote: verificar rotonda, posición del marcador, distancia de maniobra y aviso de voz.
 2. Un tramo urbano con giro y desvío controlado: comprobar recálculo, recuperación de cámara y que no se repita continuamente la misma voz.
 3. Tramo hacia Curiepe: comprobar avance, pérdida de señal y recuperación; probar interrupción de GPS o datos solo desde un vehículo detenido en lugar seguro. Comprobar que la app no complete automáticamente el viaje.
-4. Verificar llegada, inicio y cierre del viaje de prueba, vuelta al modo habitual, chat controlado y ausencia de cambios en tarifa. No pulsar SOS real.
+4. Verificar llegada, inicio y cierre del viaje de prueba, vuelta a la espera en línea con el nuevo vehículo y sin instrucciones ni ruta residual, chat controlado y ausencia de cambios en tarifa. No pulsar SOS real.
 5. Registrar modelo de teléfono, versión, hora, duración aproximada, errores y resultado; sin copiar ubicaciones ni datos de pasajeros reales. Detener la prueba ante indicaciones desfasadas, pantalla bloqueada, cambios inesperados de estado o errores de Maps.
 
 Rollback: construir sin el flag (o con valor false). No hay migraciones, ni cambios de precios, roles o pagos.
