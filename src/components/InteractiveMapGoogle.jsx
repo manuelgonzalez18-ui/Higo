@@ -6,6 +6,8 @@ import { supabase } from '../services/supabase';
 import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '../assets/markers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
+import { headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
+const EMPTY_WAYPOINTS = [];
 
 // Fallback Center
 const HIGUEROTE_CENTER = { lat: 10.4850, lng: -66.0950 };
@@ -45,13 +47,14 @@ const VehicleIconWithHeading = ({ heading, type, isLarge }) => {
 const getIconForType = (type) => {
     switch (type) {
         case 'moto': return MotoIcon;
+        case 'camioneta':
         case 'van': return VanIcon;
         default: return StandardIcon;
     }
 };
 
 
-const Directions = ({ origin, destination, waypoints = [], onRouteData, routeColor }) => {
+const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteData, routeColor, navigationPreview }) => {
     const map = useMap();
     const routesLibrary = useMapsLibrary('routes');
     const [directionsService, setDirectionsService] = useState(null);
@@ -61,17 +64,19 @@ const Directions = ({ origin, destination, waypoints = [], onRouteData, routeCol
     useEffect(() => {
         if (!routesLibrary || !map) return;
         setDirectionsService(new routesLibrary.DirectionsService());
-        setDirectionsRenderer(new routesLibrary.DirectionsRenderer({
+        const renderer = new routesLibrary.DirectionsRenderer({
             map,
             suppressMarkers: true, // We will use custom markers
             preserveViewport: true, // IMPORTANT: Don't jump zoom on every GPS update
             polylineOptions: {
                 strokeColor: routeColor || '#22c55e', // Default or Custom
                 strokeOpacity: 1.0,
-                strokeWeight: 6,
+                strokeWeight: navigationPreview ? 9 : 6,
             }
-        }));
-    }, [routesLibrary, map]);
+        });
+        setDirectionsRenderer(renderer);
+        return () => renderer.setMap(null);
+    }, [routesLibrary, map, navigationPreview, routeColor]);
 
     useEffect(() => {
         if (!directionsService || !directionsRenderer || !origin || !destination) return;
@@ -80,9 +85,10 @@ const Directions = ({ origin, destination, waypoints = [], onRouteData, routeCol
         const isSameLoc = Math.abs(origin.lat - destination.lat) < 0.0001 && Math.abs(origin.lng - destination.lng) < 0.0001;
         if (isSameLoc) return;
 
+        let cancelled = false;
         directionsService.route({
-            origin,
-            destination,
+            origin: { lat: origin.lat, lng: origin.lng },
+            destination: { lat: destination.lat, lng: destination.lng },
             waypoints: normalizeRouteWaypoints(waypoints).map((stop) => ({
                 location: { lat: stop.lat, lng: stop.lng },
                 stopover: true,
@@ -91,6 +97,7 @@ const Directions = ({ origin, destination, waypoints = [], onRouteData, routeCol
             travelMode: 'DRIVING',
             provideRouteAlternatives: false
         }).then(response => {
+            if (cancelled) return;
             directionsRenderer.setDirections(response);
             setRoutes(response.routes);
 
@@ -149,13 +156,17 @@ const Directions = ({ origin, destination, waypoints = [], onRouteData, routeCol
                     next_step: nextStep ? {
                         instruction: nextStep.instructions,
                         distance: nextStep.distance,
+                        maneuver: nextStep.maneuver,
                         heading: nextHeading
                     } : null
                 });
             }
-        }).catch(e => console.error("Directions request failed", e));
-
-    }, [directionsService, directionsRenderer, origin, destination, waypoints, onRouteData, routeColor]);
+        }).catch(e => {
+            if (!cancelled) console.error("Directions request failed", e);
+        });
+        return () => { cancelled = true; };
+        // Coordinates rather than object identity: a panel re-render must not bill a new route.
+    }, [directionsService, directionsRenderer, origin?.lat, origin?.lng, destination?.lat, destination?.lng, waypoints, onRouteData, routeColor]);
 
     return null;
 };
@@ -312,13 +323,17 @@ const AnimatedVehicleMarker = ({ position, heading, icon, type, zIndex, children
 const MapContent = ({
     selectedRide, onRideSelect, showPin, markersProp, center, origin, heading,
     destination, assignedDriver, destinationIconType, onRouteData, className,
-    routeColor, isDriver, vehicleType, enableSimulation, activeRideId, navStep
+    routeColor, isDriver, vehicleType, enableSimulation, activeRideId, navStep, navigationPreview = false
 }) => {
     const map = useMap();
     const [isFollowing, setIsFollowing] = useState(true);
     const [mapHeading, setMapHeading] = useState(0);
     const [mapTilt, setMapTilt] = useState(0);
-    const [mapTypeId, setMapTypeId] = useState('hybrid'); // 'roadmap' or 'hybrid'
+    const [mapTypeId, setMapTypeId] = useState(navigationPreview ? 'roadmap' : 'hybrid');
+    const [navigationColorScheme] = useState(() => {
+        const hour = new Date().getHours();
+        return hour >= 19 || hour < 6 ? 'DARK' : 'LIGHT';
+    });
     const lastInteractionTime = useRef(0);
     const lastForceFollowTime = useRef(0);
     const prevOriginRef = useRef(null);
@@ -332,12 +347,12 @@ const MapContent = ({
 
         if (destination || (isNavigationActive && navStateChanged)) {
             setIsFollowing(true);
-            setMapTilt(45);
+            setMapTilt(navigationPreview ? 55 : 45);
             lastForceFollowTime.current = Date.now();
         }
         prevNavStepRef.current = navStep;
         prevRideIdRef.current = activeRideId;
-    }, [destination?.lat, destination?.lng, activeRideId, navStep]);
+    }, [destination?.lat, destination?.lng, activeRideId, navStep, navigationPreview]);
 
     // Also reset when entering "Online" mode (origin first arrival)
     useEffect(() => {
@@ -366,20 +381,31 @@ const MapContent = ({
         if (target) {
             map.panTo(target);
             if (vHeading !== undefined) {
-                setMapHeading(vHeading);
+                setMapHeading(navigationPreview ? normalizeHeading(vHeading) : vHeading);
             }
         }
-    }, [map, isFollowing, isDriver, origin, heading, assignedDriver]);
+    }, [map, isFollowing, isDriver, origin, heading, assignedDriver, navigationPreview]);
 
     // Route Data for ETA Bubble
     const [routeInfo, setRouteInfo] = useState(null);
+    const [routingOrigin, setRoutingOrigin] = useState(() => isValidCoordinate(origin) ? { ...origin, requestedAt: Date.now() } : null);
+    useEffect(() => {
+        if (!navigationPreview || !isValidCoordinate(origin)) return;
+        const now = Date.now();
+        setRoutingOrigin(previous => shouldRefreshRoutingOrigin(previous, origin, now)
+            ? { ...origin, requestedAt: now } : previous);
+    }, [navigationPreview, origin?.lat, origin?.lng]);
+    const desiredZoom = navigationZoom(routeInfo);
+    useEffect(() => {
+        if (navigationPreview && map && isFollowing) map.setZoom(desiredZoom);
+    }, [navigationPreview, map, isFollowing, desiredZoom]);
 
     // Bubble up route info
     useEffect(() => {
         if (routeInfo && onRouteData) {
-            onRouteData(routeInfo);
+            onRouteData(navigationPreview ? { ...routeInfo, navigationRideId: activeRideId, navigationStep: navStep } : routeInfo);
         }
-    }, [routeInfo, onRouteData]);
+    }, [routeInfo, onRouteData, navigationPreview, activeRideId, navStep]);
 
     // Drivers State (Simulated)
     const [drivers, setDrivers] = useState([]);
@@ -472,14 +498,20 @@ const MapContent = ({
     return (
         <Map
             defaultCenter={HIGUEROTE_CENTER}
-            defaultZoom={15}
+            defaultZoom={navigationPreview ? 17 : 15}
+            renderingType={navigationPreview ? 'VECTOR' : undefined}
+            colorScheme={navigationPreview ? navigationColorScheme : undefined}
             heading={mapHeading}
             tilt={mapTilt}
             mapTypeId={mapTypeId}
             onHeadingChange={(e) => {
+                if (navigationPreview) {
+                    if (!isFollowing) setMapHeading(e.detail.heading);
+                    return;
+                }
                 setMapHeading(e.detail.heading);
                 // If user rotates manually while following, pause follow
-                if (isFollowing && Math.abs(e.detail.heading - (heading || 0)) > 10) {
+                if (isFollowing && headingDifference(e.detail.heading, heading || 0) > 10) {
                     const now = Date.now();
                     if (now - lastForceFollowTime.current > 2000) {
                         setIsFollowing(false);
@@ -487,6 +519,10 @@ const MapContent = ({
                 }
             }}
             onTiltChange={(e) => {
+                if (navigationPreview) {
+                    if (!isFollowing) setMapTilt(e.detail.tilt);
+                    return;
+                }
                 setMapTilt(e.detail.tilt);
                 if (isFollowing && Math.abs(e.detail.tilt - (mapTilt || 0)) > 5) {
                     const now = Date.now();
@@ -507,7 +543,10 @@ const MapContent = ({
                 gestureHandling: 'greedy',
                 // Allow two-finger rotation explicitly
                 isFractionalZoomEnabled: true,
-                styles: [
+                headingInteractionEnabled: navigationPreview ? true : undefined,
+                tiltInteractionEnabled: navigationPreview ? true : undefined,
+                clickableIcons: navigationPreview ? false : undefined,
+                styles: navigationPreview ? undefined : [
                     { elementType: "geometry", stylers: [{ color: "#242f3e" }] },
                     { elementType: "labels.text.stroke", stylers: [{ color: "#242f3e" }] },
                     { elementType: "labels.text.fill", stylers: [{ color: "#746855" }] },
@@ -520,7 +559,7 @@ const MapContent = ({
             onDragstart={() => {
                 const now = Date.now();
                 const timeSinceForce = now - lastForceFollowTime.current;
-                if (timeSinceForce < 2000) return;
+                if (!navigationPreview && timeSinceForce < 2000) return;
                 setIsFollowing(false);
                 lastInteractionTime.current = now;
             }}
@@ -579,7 +618,7 @@ const MapContent = ({
                     zIndex={100}
                 >
                     <VehicleIconWithHeading
-                        heading={heading || routeInfo?.next_step?.heading || 0}
+                        heading={navigationPreview ? normalizeHeading((heading ?? 0) - mapHeading) : heading || routeInfo?.next_step?.heading || 0}
                         type={vehicleType}
                         isLarge
                     />
@@ -625,13 +664,14 @@ const MapContent = ({
             )}
 
             {/* Directions */}
-            {origin && destination && isValidCoordinate(origin) && isValidCoordinate(destination) && (
+            {origin && destination && isValidCoordinate(origin) && isValidCoordinate(destination) && (!navigationPreview || routingOrigin) && (
                 <Directions
-                    origin={origin}
+                    origin={navigationPreview ? routingOrigin : origin}
                     destination={destination}
                     waypoints={markersProp}
                     onRouteData={setRouteInfo}
                     routeColor={routeColor}
+                    navigationPreview={navigationPreview}
                 />
             )}
 
@@ -642,6 +682,7 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
+                            if (navigationPreview) setIsFollowing(false);
                             if (map) map.setZoom(map.getZoom() + 1);
                         }}
                         className="bg-white/95 text-black p-2 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition-all active:scale-90"
@@ -654,6 +695,7 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
+                            if (navigationPreview) setIsFollowing(false);
                             if (map) map.setZoom(map.getZoom() - 1);
                         }}
                         className="bg-white/95 text-black p-2 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition-all active:scale-90"
@@ -666,6 +708,7 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
+                            if (navigationPreview) setIsFollowing(false);
                             setMapHeading(0);
                             setMapTilt(0); // Reset tilt too for a flat view
                         }}
@@ -694,8 +737,9 @@ const MapContent = ({
                         onClick={(e) => {
                             e.stopPropagation();
                             setIsFollowing(true);
-                            setMapHeading(0);
-                            setMapTilt(0);
+                            setMapHeading(navigationPreview ? normalizeHeading(heading) : 0);
+                            setMapTilt(navigationPreview ? 55 : 0);
+                            if (navigationPreview && map && isValidCoordinate(origin)) map.panTo(origin);
                             lastForceFollowTime.current = Date.now();
                         }}
                         className={`p-2 rounded-full shadow-lg border flex items-center justify-center transition-all active:scale-90 ${isFollowing ? 'bg-green-600/95 text-white border-white/20' : 'bg-white/95 text-blue-600 border-blue-500'}`}

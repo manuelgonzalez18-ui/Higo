@@ -3,7 +3,7 @@ import { supabase, getUserProfile } from '../services/supabase';
 import { acceptRide as acceptRideRequest, areDirectedRideOffersEnabled, listDirectedRideOffers } from '../services/rideApi';
 import { FEATURES } from '../config/features';
 import { useNavigate } from 'react-router-dom';
-import InteractiveMap from '../components/InteractiveMap';
+import InteractiveMap, { supportsDriverNavigationPreview } from '../components/InteractiveMap';
 import { useDriverMembership } from '../hooks/useDriverMembership';
 import { useBackgroundLocation } from '../hooks/useBackgroundLocation';
 import { useDriverActiveTrip } from '../hooks/useDriverActiveTrip';
@@ -237,12 +237,21 @@ const DriverDashboard = () => {
         lastLocationRef
     } = useBackgroundLocation(profile, isOnline, activeRide, processRequests);
 
+    const navigationPreview = FEATURES.driverNavigationPreview && supportsDriverNavigationPreview
+        && !!activeRide && (navStep === 1 || navStep === 2)
+        && activeRide.service_type !== 'delivery' && !activeRide.delivery_info;
+    // Ignore instructions from the previous leg until the map returns the current route.
+    const displayedNavInfo = navigationPreview && (
+        navInfo?.navigationRideId !== activeRide?.id || navInfo?.navigationStep !== navStep
+    ) ? null : navInfo;
+    const routeDataHandler = useCallback((data) => setNavInfo(data), [setNavInfo]);
+
     // Turn-by-turn voice navigation. Sólo activa cuando hay un viaje
     // activo (no decimos nada al chofer mientras espera solicitudes).
     // El hook anuncia cada maniobra a 300m, vuelve a anunciar a 50m,
     // y dice "Has llegado a tu destino" al final de la ruta.
     useVoiceNavigation({
-        steps:           navInfo?.steps,
+        steps:           displayedNavInfo?.steps,
         currentLocation: currentLoc,
         enabled:         !!activeRide,
         speak,
@@ -627,10 +636,6 @@ const DriverDashboard = () => {
         );
     }
 
-    const routeDataHandler = (data) => {
-        setNavInfo(data);
-    };
-
     return (
         <div className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
             {/* Background Interactive Map */}
@@ -663,7 +668,8 @@ const DriverDashboard = () => {
                     }
                     destinationIconType={navStep === 1 ? 'passenger' : 'flag'}
                     onRouteData={routeDataHandler}
-                    routeColor={navStep === 1 ? "#22C55E" : "#8A2BE2"}
+                    routeColor={navigationPreview ? "#36D9B5" : navStep === 1 ? "#22C55E" : "#8A2BE2"}
+                    navigationPreview={navigationPreview}
                     isDriver={true}
                     vehicleType={profile?.vehicle_type || 'standard'}
                     enableSimulation={false}
@@ -743,7 +749,10 @@ const DriverDashboard = () => {
                         waitElapsedSec={waitElapsedSec}
                         waitFee={waitFee}
                         completing={completing}
-                        navInfo={navInfo}
+                        navInfo={displayedNavInfo}
+                        navigationPreview={navigationPreview}
+                        currentLocation={currentLoc}
+                        profile={profile}
                         voiceEnabled={voiceEnabled}
                         setVoiceEnabled={setVoiceEnabled}
                         handleMarkArrival={handleMarkArrival}

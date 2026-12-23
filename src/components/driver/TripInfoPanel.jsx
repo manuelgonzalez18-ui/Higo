@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { triggerEmergencyAlert } from '../../utils/triggerEmergencyAlert';
 import { useFabLift } from '../../hooks/useFabLift';
+import DriverNavigationHud from './DriverNavigationHud';
 
 // Wait fee config matching the system
 const WAIT_RATES_PER_MIN = { moto: 0.05, standard: 0.08, van: 0.10 };
@@ -25,10 +26,12 @@ const TripInfoPanel = ({
     handleMarkArrival,
     handleCompleteStep,
     navigate,
-    profile
+    profile,
+    navigationPreview = false,
+    currentLocation
 }) => {
     const [showTripDetails, setShowTripDetails] = useState(false);
-    const [isCardMinimized, setIsCardMinimized] = useState(false);
+    const [isCardMinimized, setIsCardMinimized] = useState(navigationPreview);
 
     // Sube la burbuja de soporte por encima de la tarjeta inferior del viaje.
     const bottomCardRef = useRef(null);
@@ -62,8 +65,13 @@ const TripInfoPanel = ({
         : "--:--";
 
     return (
-        <div className="flex-1 flex flex-col justify-between p-4 pt-12 relative pointer-events-none">
+        <div className={`flex-1 flex flex-col justify-between relative pointer-events-none ${navigationPreview ? "min-h-0 px-3 pt-1 pb-3 gap-2" : "p-4 pt-12"}`}>
             
+            {navigationPreview ? (
+                <DriverNavigationHud navInfo={navInfo} currentLocation={currentLocation} isWaiting={navStep === 1 && !!arrivalTime}
+                    navStep={navStep} voiceEnabled={voiceEnabled} onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
+                    onDetails={() => setShowTripDetails(true)} />
+            ) : <>
             {/* Top Navigation HUD Panel (Floating overlay) */}
             <div className="bg-[#0F172A]/90 backdrop-blur-md rounded-3xl p-4 shadow-2xl border border-white/10 flex items-center justify-between mx-auto w-full max-w-sm pointer-events-auto animate-in slide-in-from-top-4 relative z-20">
                 <div className="flex items-center gap-3.5">
@@ -104,28 +112,30 @@ const TripInfoPanel = ({
                 </button>
             </div>
 
+            </>}
+
             {/* Bottom Panel Container */}
-            <div ref={bottomCardRef} className="bg-[#0F172A]/95 backdrop-blur-md rounded-[32px] p-5 shadow-2xl border border-white/10 pointer-events-auto animate-in slide-in-from-bottom-10 mt-auto">
+            <div ref={bottomCardRef} className={`bg-[#0F172A]/95 backdrop-blur-md shadow-2xl border border-white/10 pointer-events-auto animate-in slide-in-from-bottom-10 mt-auto ${navigationPreview ? "rounded-2xl p-3 max-h-[52vh] overflow-y-auto" : "rounded-[32px] p-5"}`}>
                 
                 {/* Drag Handle / Minimize Toggle */}
-                <div
+                <button type="button" aria-label={isCardMinimized ? "Ampliar información del viaje" : "Reducir información del viaje"} aria-expanded={!isCardMinimized}
                     onClick={() => setIsCardMinimized(!isCardMinimized)}
-                    className="w-full flex justify-center pb-4 cursor-pointer active:opacity-70 touch-none"
+                    className={`w-full flex justify-center items-center cursor-pointer active:opacity-70 touch-none ${navigationPreview ? "min-h-8" : "pb-4"}`}
                 >
                     <div className={`w-12 h-1.5 bg-gray-700/50 rounded-full transition-colors ${isCardMinimized ? 'bg-blue-500' : ''}`}></div>
-                </div>
+                </button>
 
                 {/* Main Card Content (Hidden when minimized) */}
-                {!isCardMinimized && (
+                {(!isCardMinimized || navigationPreview) && (
                     <>
-                        <div className="flex items-center gap-3.5 mb-5 animate-in fade-in slide-in-from-bottom-4 duration-200">
+                        <div className={`flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4 duration-200 ${navigationPreview ? "mb-2" : "gap-3.5 mb-5"}`}>
                             {/* Profile Image & Rating */}
-                            <div className="relative shrink-0">
+                            {!navigationPreview && <div className="relative shrink-0">
                                 <div className="w-14 h-14 rounded-2xl bg-slate-800 bg-center bg-cover border-2 border-white/10 shadow-md" style={{ backgroundImage: 'url(https://picsum.photos/200)' }}></div>
                                 <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-white text-black px-1.5 py-0.5 rounded-full text-[9px] font-black border border-gray-100 shadow-sm flex items-center gap-0.5 whitespace-nowrap">
                                     <span>4.9</span> <span className="text-yellow-500">★</span>
                                 </div>
-                            </div>
+                            </div>}
 
                             {/* Passenger name & vehicle stats */}
                             <div className="flex-1 min-w-0 pr-2">
@@ -174,7 +184,7 @@ const TripInfoPanel = ({
                         </div>
 
                         {/* Navigation ETA & distance statistics */}
-                        <div className="grid grid-cols-3 gap-2 mb-5 bg-[#111827]/75 p-3 rounded-2xl border border-white/5 animate-in fade-in duration-300">
+                        {(!navigationPreview || !isCardMinimized) && <div className={`grid grid-cols-3 gap-2 bg-[#111827]/75 rounded-xl border border-white/5 animate-in fade-in duration-300 ${navigationPreview ? "mb-2 p-2" : "mb-5 p-3"}`}>
                             <div>
                                 <p className="text-[8px] text-gray-500 font-bold uppercase tracking-wider mb-0.5">TIEMPO</p>
                                 <p className="text-white font-bold text-sm truncate">
@@ -193,7 +203,10 @@ const TripInfoPanel = ({
                                     {etaTime}
                                 </p>
                             </div>
-                        </div>
+                        </div>}
+                        {navigationPreview && isCardMinimized && <div className="flex items-center justify-between gap-2 text-sm text-white font-semibold mb-2 px-1 tabular-nums">
+                            <span>{navInfo?.duration?.text || "— min"}</span><span>{navInfo?.distance?.text || "— km"}</span><span>{etaTime}</span>
+                        </div>}
                     </>
                 )}
 

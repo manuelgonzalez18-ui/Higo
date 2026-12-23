@@ -39,6 +39,7 @@ const hasWebGL = (() => {
 })();
 
 const useMapbox = FLAG === 'mapbox' && hasWebGL;
+export const supportsDriverNavigationPreview = !useMapbox;
 
 const MapSkeleton = ({ className }) => (
     <div
@@ -60,7 +61,7 @@ const InteractiveMap = (props) => {
     // actualizaciones programáticas de heading/tilt con gestos y dejaba la cámara
     // fija. Al pasar la posición viva además como `center`, cada lectura GPS hace
     // pan de la cámara al vehículo, sin afectar los mapas del pasajero.
-    const mapProps = props.isDriver && props.origin
+    const mapProps = props.isDriver && props.origin && !props.navigationPreview
         ? { ...props, center: props.origin }
         : props;
 

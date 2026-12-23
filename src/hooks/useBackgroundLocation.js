@@ -176,11 +176,11 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             }
         };
 
-        const handleLocation = async ({ latitude, longitude, gpsBearing = 0, speed = 0 }) => {
+        const handleLocation = async ({ latitude, longitude, gpsBearing = null, speed = null }) => {
             if (stopped) return;
 
             let newHeading = headingRef.current || 0;
-            if (speed > 1.5 && gpsBearing) {
+            if (speed > 1.5 && Number.isFinite(gpsBearing) && gpsBearing >= 0) {
                 newHeading = gpsBearing;
             } else if (lastLocationRef.current) {
                 const distance = getDistanceFromLatLonInKm(
@@ -202,7 +202,7 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             headingRef.current = newHeading;
             setHeading(newHeading);
             lastLocationRef.current = { latitude, longitude };
-            setCurrentLoc({ lat: latitude, lng: longitude });
+            setCurrentLoc({ lat: latitude, lng: longitude, speedMps: speed, measuredAt: Date.now() });
 
             const currentProfile = profileRef.current;
             if (!currentProfile?.id) return;
@@ -249,8 +249,8 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                         handleLocation({
                             latitude: position.coords.latitude,
                             longitude: position.coords.longitude,
-                            gpsBearing: position.coords.heading || 0,
-                            speed: position.coords.speed || 0,
+                            gpsBearing: position.coords.heading,
+                            speed: position.coords.speed,
                         });
                     },
                     (error) => console.warn('[driver-location] web geolocation:', error),
@@ -289,8 +289,8 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                     await handleLocation({
                         latitude: location.latitude,
                         longitude: location.longitude,
-                        gpsBearing: location.bearing || 0,
-                        speed: location.speed || 0,
+                        gpsBearing: location.bearing ?? null,
+                        speed: location.speed ?? null,
                     });
                 },
             );

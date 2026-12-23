@@ -102,6 +102,14 @@ jobs:
           VITE_DIRECTED_RIDE_OFFERS: 'false'
         run: npm run build
 
+      - name: Experimental driver navigation build
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'agent/driver-navigation-preview')
+        env:
+          VITE_DRIVER_NAVIGATION_PREVIEW: 'true'
+          VITE_MAP_ENGINE: 'google'
+          VITE_SHOP_ENABLED: 'false'
+        run: npm run build
+
   database-migrations:
     name: Replay Supabase migrations
     runs-on: ubuntu-latest
