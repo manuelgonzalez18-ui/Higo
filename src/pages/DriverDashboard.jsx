@@ -668,7 +668,7 @@ const DriverDashboard = () => {
                     }
                     destinationIconType={navStep === 1 ? 'passenger' : 'flag'}
                     onRouteData={routeDataHandler}
-                    routeColor={navigationPreview ? "#36D9B5" : navStep === 1 ? "#22C55E" : "#8A2BE2"}
+                    routeColor={navigationPreview && navStep === 1 ? "#2563EB" : navStep === 1 ? "#22C55E" : "#8A2BE2"}
                     navigationPreview={navigationPreview}
                     isDriver={true}
                     vehicleType={profile?.vehicle_type || 'standard'}
