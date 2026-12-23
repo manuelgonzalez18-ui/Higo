@@ -8,6 +8,7 @@ import { useDriverMembership } from '../hooks/useDriverMembership';
 import { useBackgroundLocation } from '../hooks/useBackgroundLocation';
 import { useDriverActiveTrip } from '../hooks/useDriverActiveTrip';
 import { useVoiceNavigation } from '../hooks/useVoiceNavigation';
+import { previewVoicePrompt } from '../utils/driverNavigationPreview';
 
 // Modular overlays
 import IncomingRequestCard from '../components/driver/IncomingRequestCard';
@@ -253,9 +254,24 @@ const DriverDashboard = () => {
     useVoiceNavigation({
         steps:           displayedNavInfo?.steps,
         currentLocation: currentLoc,
-        enabled:         !!activeRide,
+        enabled:         !!activeRide && !navigationPreview,
         speak,
     });
+
+    const previewAnnouncements = useRef({ session: null, keys: new Set() });
+    useEffect(() => {
+        const session = navigationPreview ? `${activeRide.id}:${navStep}` : null;
+        if (previewAnnouncements.current.session !== session) {
+            previewAnnouncements.current = { session, keys: new Set() };
+        }
+        if (!navigationPreview || !voiceEnabled || showPaymentQR || (navStep === 1 && arrivalTime)) return;
+        const prompt = previewVoicePrompt(displayedNavInfo, currentLoc);
+        const keys = previewAnnouncements.current.keys;
+        if (!prompt || keys.has(prompt.key)) return;
+        keys.add(prompt.key);
+        if (keys.size > 100) keys.delete(keys.values().next().value);
+        speak(prompt.text);
+    }, [navigationPreview, activeRide?.id, navStep, voiceEnabled, showPaymentQR, arrivalTime, displayedNavInfo, currentLoc, speak]);
 
     // Initial User Authentication and session checks
     const checkUser = async () => {
@@ -642,7 +658,7 @@ const DriverDashboard = () => {
             <div className="absolute inset-0 z-0">
                 <InteractiveMap
                     origin={
-                        (isOnline || activeRide) && (lastLocationRef.current || currentLoc || profile?.curr_lat)
+                        navigationPreview ? currentLoc : (isOnline || activeRide) && (lastLocationRef.current || currentLoc || profile?.curr_lat)
                             ? {
                                 lat: lastLocationRef.current?.latitude || currentLoc?.lat || Number(profile?.curr_lat),
                                 lng: lastLocationRef.current?.longitude || currentLoc?.lng || Number(profile?.curr_lng)

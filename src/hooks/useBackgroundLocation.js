@@ -176,7 +176,7 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             }
         };
 
-        const handleLocation = async ({ latitude, longitude, gpsBearing = null, speed = null }) => {
+        const handleLocation = async ({ latitude, longitude, gpsBearing = null, speed = null, measuredAt = null, accuracyM = null }) => {
             if (stopped) return;
 
             let newHeading = headingRef.current || 0;
@@ -202,7 +202,7 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             headingRef.current = newHeading;
             setHeading(newHeading);
             lastLocationRef.current = { latitude, longitude };
-            setCurrentLoc({ lat: latitude, lng: longitude, speedMps: speed, measuredAt: Date.now() });
+            setCurrentLoc({ lat: latitude, lng: longitude, speedMps: speed, accuracyM, measuredAt: Number.isFinite(measuredAt) && measuredAt > 0 ? measuredAt : Date.now() });
 
             const currentProfile = profileRef.current;
             if (!currentProfile?.id) return;
@@ -251,6 +251,8 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                             longitude: position.coords.longitude,
                             gpsBearing: position.coords.heading,
                             speed: position.coords.speed,
+                            measuredAt: position.timestamp,
+                            accuracyM: position.coords.accuracy,
                         });
                     },
                     (error) => console.warn('[driver-location] web geolocation:', error),
@@ -291,6 +293,8 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                         longitude: location.longitude,
                         gpsBearing: location.bearing ?? null,
                         speed: location.speed ?? null,
+                        measuredAt: location.time ?? null,
+                        accuracyM: location.accuracy ?? null,
                     });
                 },
             );

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
+import { hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
 
 test('heading follows shortest rotation over north', () => {
     assert.equal(normalizeHeading(-10), 350);
@@ -43,4 +43,44 @@ test('route refresh is movement and time bounded', () => {
     assert.equal(shouldRefreshRoutingOrigin(anchor, moved, 2000), false);
     assert.equal(shouldRefreshRoutingOrigin(anchor, moved, 5000), true);
     assert.equal(shouldRefreshRoutingOrigin(anchor, { lat: NaN }, 5000), false);
+});
+
+test('preview suppresses maneuvers on missing, stale or inaccurate GPS', () => {
+    const fix = { lat: 10.48, lng: -66.09, measuredAt: 1000, accuracyM: 12 };
+    const route = { steps: [{ instruction: 'Gira a la derecha', maneuver: 'turn-right' }] };
+    assert.equal(hasFreshNavigationFix(fix, 2000), true);
+    assert.equal(hasFreshNavigationFix({ ...fix, accuracyM: 100 }, 2000), false);
+    assert.equal(hasFreshNavigationFix({ ...fix, lat: NaN }, 2000), false);
+    assert.equal(hasFreshNavigationFix(fix, 999), false);
+    assert.equal(navigationCueForFix(route, fix, 2000).instruction, 'Gira a la derecha');
+    assert.equal(navigationCueForFix(route, fix, 16001).instruction, 'Esperando señal GPS');
+    assert.equal(navigationCueForFix(route, null, 2000).icon, 'gps_off');
+    assert.equal(navigationCueForFix({ status: 'unavailable' }, fix, 2000).icon, 'sync_problem');
+    assert.equal(navigationCueForFix({ status: 'near-destination' }, fix, 2000).icon, 'location_on');
+    const oldRoute = { ...route, status: 'ready', calculatedAt: 1000, routeAnchor: { lat: 10.48, lng: -66.09 } };
+    assert.equal(navigationCueForFix(oldRoute, { ...fix, lat: 10.481, measuredAt: 22000 }, 22000).icon, 'sync');
+    assert.equal(navigationCueForFix(oldRoute, { ...fix, measuredAt: 22000 }, 22000).instruction, 'Gira a la derecha');
+});
+test('preview voice prompts use the upcoming maneuver and stable key across route refreshes', () => {
+    const location = { lat: 10.48, lng: -66.09, measuredAt: 1000, accuracyM: 5 };
+    const turn = { maneuver: 'turn-right', instruction: 'Gira a la derecha', start_location: { lat: 10.482, lng: -66.09 } };
+    const route = meters => ({ status: 'ready', calculatedAt: 1000, steps: [
+        { instruction: 'Sigue recto', distance: { value: meters } }, turn,
+    ] });
+    assert.equal(previewVoicePrompt(route(900), location, 2000), null);
+    const advance = previewVoicePrompt(route(250), location, 2000);
+    assert.equal(advance.text, 'En 250 metros, Gira a la derecha');
+    assert.equal(previewVoicePrompt(route(220), location, 2000).key, advance.key);
+    const imminent = previewVoicePrompt(route(40), location, 2000);
+    assert.notEqual(imminent.key, advance.key);
+    assert.equal(imminent.text, 'Gira a la derecha');
+    assert.equal(previewVoicePrompt({ status: 'unavailable' }, location, 2000), null);
+    assert.equal(previewVoicePrompt(route(40), location, 17000), null);
+    assert.equal(previewVoicePrompt(route(40), { ...location, measuredAt: 22000 }, 22000), null);
+});
+test('failed routing retries at a bounded interval even without movement', () => {
+    const pos = { lat: 10.48, lng: -66.09, requestedAt: 1000 };
+    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 20999, true), false);
+    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, true), true);
+    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, false), false);
 });

@@ -6,7 +6,7 @@ import { supabase } from '../services/supabase';
 import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '../assets/markers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
-import { headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
+import { hasFreshNavigationFix, headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
 const EMPTY_WAYPOINTS = [];
 
 // Fallback Center
@@ -83,7 +83,13 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
 
         // Prevent routing if origin is same as destination (within small threshold)
         const isSameLoc = Math.abs(origin.lat - destination.lat) < 0.0001 && Math.abs(origin.lng - destination.lng) < 0.0001;
-        if (isSameLoc) return;
+        if (isSameLoc) {
+            if (navigationPreview) {
+                directionsRenderer.setMap(null);
+                onRouteData?.({ status: 'near-destination', steps: [] });
+            }
+            return;
+        }
 
         let cancelled = false;
         directionsService.route({
@@ -98,12 +104,17 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
             provideRouteAlternatives: false
         }).then(response => {
             if (cancelled) return;
-            directionsRenderer.setDirections(response);
-            setRoutes(response.routes);
-
             const legs = response.routes[0]?.legs || [];
             const firstLeg = legs[0];
             const overviewPath = response.routes[0]?.overview_path || [];
+            if (navigationPreview && !firstLeg) {
+                directionsRenderer.setMap(null);
+                onRouteData?.({ status: 'unavailable', steps: [] });
+                return;
+            }
+            if (navigationPreview) directionsRenderer.setMap(map);
+            directionsRenderer.setDirections(response);
+            setRoutes(response.routes);
 
             if (firstLeg && onRouteData) {
                 const nextStep = firstLeg.steps?.[0];
@@ -147,6 +158,7 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
                 const finalLeg = legs[legs.length - 1];
 
                 onRouteData({
+                    ...(navigationPreview ? { status: 'ready', calculatedAt: Date.now(), routeAnchor: { lat: origin.lat, lng: origin.lng } } : {}),
                     duration: { value: totalDuration, text: `${Math.max(1, Math.round(totalDuration / 60))} min` },
                     distance: { value: totalDistance, text: `${(totalDistance / 1000).toFixed(1)} km` },
                     end_location: finalLeg.end_location,
@@ -162,11 +174,17 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
                 });
             }
         }).catch(e => {
-            if (!cancelled) console.error("Directions request failed", e);
+            if (!cancelled) {
+                console.error("Directions request failed", e);
+                if (navigationPreview) {
+                    directionsRenderer.setMap(null);
+                    onRouteData?.({ status: 'unavailable', steps: [] });
+                }
+            }
         });
         return () => { cancelled = true; };
         // Coordinates rather than object identity: a panel re-render must not bill a new route.
-    }, [directionsService, directionsRenderer, origin?.lat, origin?.lng, destination?.lat, destination?.lng, waypoints, onRouteData, routeColor]);
+    }, [directionsService, directionsRenderer, origin?.lat, origin?.lng, origin?.requestedAt, destination?.lat, destination?.lng, waypoints, onRouteData, routeColor, navigationPreview, map]);
 
     return null;
 };
@@ -389,13 +407,14 @@ const MapContent = ({
 
     // Route Data for ETA Bubble
     const [routeInfo, setRouteInfo] = useState(null);
-    const [routingOrigin, setRoutingOrigin] = useState(() => isValidCoordinate(origin) ? { ...origin, requestedAt: Date.now() } : null);
+    const [routingOrigin, setRoutingOrigin] = useState(() => isValidCoordinate(origin) && (!navigationPreview || hasFreshNavigationFix(origin)) ? { ...origin, requestedAt: Date.now() } : null);
     useEffect(() => {
         if (!navigationPreview || !isValidCoordinate(origin)) return;
         const now = Date.now();
-        setRoutingOrigin(previous => shouldRefreshRoutingOrigin(previous, origin, now)
+        if (!hasFreshNavigationFix(origin, now)) return;
+        setRoutingOrigin(previous => shouldRefreshRoutingOrigin(previous, origin, now, routeInfo?.status === 'unavailable')
             ? { ...origin, requestedAt: now } : previous);
-    }, [navigationPreview, origin?.lat, origin?.lng]);
+    }, [navigationPreview, origin?.lat, origin?.lng, origin?.measuredAt, routeInfo?.status]);
     const desiredZoom = navigationZoom(routeInfo);
     useEffect(() => {
         if (navigationPreview && map && isFollowing) map.setZoom(desiredZoom);
@@ -615,7 +634,7 @@ const MapContent = ({
             {/* Driver Self Marker */}
             {isDriver && origin && isValidCoordinate(origin) && (
                 <AnimatedVehicleMarker
-                    position={snapToPolyline(origin, routeInfo?.overviewPath)}
+                    position={navigationPreview ? origin : snapToPolyline(origin, routeInfo?.overviewPath)}
                     zIndex={100}
                 >
                     <VehicleIconWithHeading

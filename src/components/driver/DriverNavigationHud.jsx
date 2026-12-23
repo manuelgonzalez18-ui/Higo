@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { navigationCue, speedKmh } from '../../utils/driverNavigationPreview';
+import { navigationCueForFix, speedKmh } from '../../utils/driverNavigationPreview';
 
 export default function DriverNavigationHud({ navInfo, currentLocation, isWaiting, navStep, voiceEnabled, onToggleVoice, onDetails }) {
     const [now, setNow] = useState(() => Date.now());
@@ -7,10 +7,11 @@ export default function DriverNavigationHud({ navInfo, currentLocation, isWaitin
         const timer = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(timer);
     }, []);
-    const speed = speedKmh(currentLocation, Math.max(now, currentLocation?.measuredAt || 0));
+    const timestamp = Math.max(now, Date.now());
+    const speed = speedKmh(currentLocation, timestamp);
     const cue = isWaiting
         ? { icon: 'location_on', instruction: 'Esperando al pasajero', distance: null }
-        : navigationCue(navInfo);
+        : navigationCueForFix(navInfo, currentLocation, timestamp);
 
     return (
         <section aria-label="Navegación Higo" className="w-full max-w-md mx-auto bg-[#0F172A]/95 rounded-2xl border border-blue-500/30 shadow-xl pointer-events-auto overflow-hidden">

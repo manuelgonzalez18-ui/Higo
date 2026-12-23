@@ -13,7 +13,14 @@ VITE_DRIVER_NAVIGATION_PREVIEW=true VITE_MAP_ENGINE=google npm run build
 
 Usar una cuenta, proyecto y credenciales de mapas autorizados para el entorno QA. No publicar esta rama en producción. Las pruebas de ruta requieren conectividad y configuración de Google Maps con un mapa vectorial compatible con el dispositivo; Google puede degradar a raster. El mapa inicia con la vista satelital híbrida de Higo (fotografía con nombres de calles). El control de capas permite cambiar al mapa vial; su apariencia oscura se selecciona al abrir cada tramo (19:00–05:59 hora local del dispositivo) y no cambia la tarifa nocturna. El modo oscuro no afecta las imágenes satelitales.
 
+## APK de QA para dispositivo (no Play Store)
+
+El workflow `Higo Driver Navigation QA APK` se ejecuta únicamente en la rama `agent/driver-navigation-preview`, con las mismas funciones operativas de la release 1.5.35, el motor Google y la navegación experimental activa. Genera exclusivamente un APK firmado con nombre de versión `1.5.35-nav-qa`, mismo package y versionCode 67; no genera un AAB ni publica un release. Usar un Android de pruebas sin la app principal. Si Android rechaza la firma, no desinstalar la aplicación habitual: usar otro dispositivo. El APK usa el backend existente, por lo que se deben usar cuentas de prueba autorizadas, sin viajes de terceros ni alertas reales, y nunca realizar cobros reales durante la validación.
+
+El HUD oculta instrucciones de ruta si el GPS no es reciente o su precisión conocida supera 80 m. Si Directions falla, se retira la ruta anterior y se reintenta con nuevas lecturas de GPS, con límite temporal; el conductor no queda con indicaciones de un tramo anterior. La posición del vehículo usa GPS sin forzar ajuste a una vía cercana. Los avisos de voz del piloto se deduplican por maniobra y ubicación y se suspenden cuando no hay GPS válido, no hay una ruta reciente o se espera al pasajero. No es ajuste de carril ni una garantía de navegación offline.
+
 ## Comprobaciones de aceptación
+
 
 - Viaje de prueba: aceptar, llegar a origen, esperar, iniciar y completar. Confirmar cobro y estado. No usar SOS real en pruebas.
 - Conducción en simulación/acompañante: zoom, seguimiento, giro, vista cenital y recentrado; verificar que la cámara no persiga gestos manuales; repetir de día y noche.
@@ -23,6 +30,14 @@ Usar una cuenta, proyecto y credenciales de mapas autorizados para el entorno QA
 - Carro y camioneta orientados al mapa; moto mantiene su marcador lateral existente.
 - Revisar métricas de Directions antes y después; los recálculos del prototipo limitan las solicitudes repetidas por movimiento y tiempo.
 - Probar pasajero, envíos y configuraciones sin flag. Verificar `npm run check` y Quality Gate.
+
+### Secuencia de campo (acompañante, sin operar el teléfono al conducir)
+
+1. Puerto Encantado/Higuerote: verificar rotonda, posición del marcador, distancia de maniobra y aviso de voz.
+2. Un tramo urbano con giro y desvío controlado: comprobar recálculo, recuperación de cámara y que no se repita continuamente la misma voz.
+3. Tramo hacia Curiepe: comprobar avance, pérdida de señal y recuperación; probar interrupción de GPS o datos solo desde un vehículo detenido en lugar seguro. Comprobar que la app no complete automáticamente el viaje.
+4. Verificar llegada, inicio y cierre del viaje de prueba, vuelta al modo habitual, chat controlado y ausencia de cambios en tarifa. No pulsar SOS real.
+5. Registrar modelo de teléfono, versión, hora, duración aproximada, errores y resultado; sin copiar ubicaciones ni datos de pasajeros reales. Detener la prueba ante indicaciones desfasadas, pantalla bloqueada, cambios inesperados de estado o errores de Maps.
 
 Rollback: construir sin el flag (o con valor false). No hay migraciones, ni cambios de precios, roles o pagos.
 

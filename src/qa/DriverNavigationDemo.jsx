@@ -75,7 +75,7 @@ function Demo() {
         <section className="relative isolate w-full max-w-md flex-1 min-h-0 overflow-hidden sm:rounded-3xl sm:border sm:border-white/15 sm:shadow-2xl">
             <SchematicMap satellite={satellite} vehicle={vehicle} step={step}/>
             <div className="relative h-full flex flex-col justify-between p-3 pointer-events-none">
-                <DriverNavigationHud navInfo={navInfo} currentLocation={{speedMps:sample.speed/3.6,measuredAt:sampleAt}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
+                <DriverNavigationHud navInfo={navInfo} currentLocation={{lat:0,lng:0,speedMps:sample.speed/3.6,measuredAt:sampleAt}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
                 <div className="self-end flex flex-col gap-2 mt-2 pointer-events-auto">
                     <button type="button" aria-label={satellite?'Cambiar a mapa vial':'Cambiar a vista satelital ilustrativa'} title={satellite?'Mapa vial':'Vista satelital ilustrativa'} className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>setSatellite(!satellite)}>{glyph(satellite?'map':'layers')}</button>
                     <button type="button" aria-label="Reiniciar simulación" className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>{setStep(0);setNotice('Simulación reiniciada');}}>{glyph('my_location')}</button>

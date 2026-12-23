@@ -12,6 +12,55 @@ const iconByManeuver = {
 export const maneuverIcon = (maneuver) => iconByManeuver[maneuver] || 'navigation';
 export const normalizeHeading = (heading) => Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
 export const headingDifference = (a, b) => Math.abs(((normalizeHeading(a) - normalizeHeading(b) + 540) % 360) - 180);
+export function hasFreshNavigationFix(location, now = Date.now()) {
+    const age = now - location?.measuredAt;
+    return Number.isFinite(location?.lat) && Math.abs(location.lat) <= 90
+        && Number.isFinite(location?.lng) && Math.abs(location.lng) <= 180
+        && (!Number.isFinite(location.accuracyM) || (location.accuracyM >= 0 && location.accuracyM <= 80))
+        && Number.isFinite(age) && age >= 0 && age <= 15000;
+}
+
+export function navigationCueForFix(routeInfo, location, now = Date.now()) {
+    if (!hasFreshNavigationFix(location, now)) {
+        return { icon: 'gps_off', instruction: 'Esperando señal GPS', distance: null };
+    }
+    if (routeInfo?.status === 'unavailable') {
+        return { icon: 'sync_problem', instruction: 'Ruta no disponible. Reintentando…', distance: null };
+    }
+    if (routeInfo?.status === 'near-destination') {
+        return { icon: 'location_on', instruction: 'Cerca del punto de llegada', distance: null };
+    }
+    if (routeInfo?.status === 'ready' && Number.isFinite(routeInfo.calculatedAt)
+        && now - routeInfo.calculatedAt > 20000 && routeInfo.routeAnchor) {
+        const dlat = (location.lat - routeInfo.routeAnchor.lat) * 111320;
+        const dlng = (location.lng - routeInfo.routeAnchor.lng) * 111320 * Math.cos(location.lat * Math.PI / 180);
+        if (Math.hypot(dlat, dlng) > 60) {
+            return { icon: 'sync', instruction: 'Actualizando ruta…', distance: null };
+        }
+    }
+    return navigationCue(routeInfo);
+}
+
+// Route responses are anchored at the current GPS position. Dedupe by the
+// actual maneuver location instead of step index; refreshes change step indices.
+export function previewVoicePrompt(routeInfo, location, now = Date.now()) {
+    if (!hasFreshNavigationFix(location, now) || routeInfo?.status !== 'ready'
+        || !Number.isFinite(routeInfo.calculatedAt) || now - routeInfo.calculatedAt < 0
+        || now - routeInfo.calculatedAt > 20000) return null;
+    const [first, second] = routeInfo.steps || [];
+    if (!first) return null;
+    const immediate = first.maneuver && first.maneuver !== 'straight';
+    const turn = immediate ? first : second;
+    const meters = immediate ? 0 : first.distance?.value;
+    if (!turn?.instruction || !turn.maneuver || turn.maneuver === 'straight'
+        || !Number.isFinite(meters) || meters < 0 || meters > 300
+        || !Number.isFinite(turn.start_location?.lat) || !Number.isFinite(turn.start_location?.lng)) return null;
+    const key = `${turn.maneuver}|${turn.start_location.lat.toFixed(4)},${turn.start_location.lng.toFixed(4)}`;
+    const phase = meters <= 50 ? 'now' : 'advance';
+    return { key: `${key}|${phase}`, text: phase === 'now' ? turn.instruction
+        : `En ${Math.round(meters / 10) * 10} metros, ${turn.instruction}` };
+}
+
 export function speedKmh(location, now = Date.now()) {
     const speed = location?.speedMps;
     const age = now - location?.measuredAt;
@@ -41,10 +90,11 @@ export const navigationZoom = (routeInfo) => {
 
 // Limit route refreshes in the experimental view while leaving the vehicle GPS live.
 // This reduces duplicate requests; it is not a substitute for Navigation SDK map matching.
-export function shouldRefreshRoutingOrigin(previous, position, now) {
+export function shouldRefreshRoutingOrigin(previous, position, now, retryNeeded = false) {
     if (!Number.isFinite(position?.lat) || !Number.isFinite(position?.lng)) return false;
     if (!previous) return true;
     const age = now - previous.requestedAt;
+    if (retryNeeded && age >= 20000) return true;
     const dy = (position.lat - previous.lat) * 111320;
     const dx = (position.lng - previous.lng) * 111320 * Math.cos(position.lat * Math.PI / 180);
     const meters = Math.hypot(dx, dy);
