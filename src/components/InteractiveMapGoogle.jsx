@@ -7,7 +7,7 @@ import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '.
 import { getNavigationVehicleMarker } from '../assets/navigationMarkers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
-import { createNavigationFollowTimeout, hasFreshNavigationFix, headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
+import { createNavigationFollowTimeout, hasFreshNavigationFix, headingDifference, navigationEtaText, navigationMarkerHeading, navigationZoom, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
 import DriverFollowCamera from './DriverFollowCamera';
 const EMPTY_WAYPOINTS = [];
 
@@ -34,7 +34,7 @@ const VehicleIconWithHeading = ({ heading, type, isLarge, navigationStyle = fals
                 top: '50%',
                 left: '50%',
                 transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-                transition: 'transform 0.3s ease-out',
+                transition: navigationStyle ? 'none' : 'transform 0.3s ease-out',
                 pointerEvents: 'none'
             }}
         >
@@ -375,6 +375,7 @@ const MapContent = ({
         };
     }, [navigationStyle, resumeNavigationFollow]);
     const [mapHeading, setMapHeading] = useState(0);
+    const [projectedVehicleHeading, setProjectedVehicleHeading] = useState(null);
     const [mapTilt, setMapTilt] = useState(0);
     // La navegación conserva la vista satelital híbrida nativa de Higo.
     const [mapTypeId, setMapTypeId] = useState('hybrid');
@@ -449,6 +450,7 @@ const MapContent = ({
             ? { ...origin, requestedAt: now } : previous);
     }, [navigationPreview, origin?.lat, origin?.lng, origin?.measuredAt, routeInfo?.status]);
     const desiredZoom = navigationZoom(routeInfo);
+    const etaText = navigationEtaText(routeInfo);
     // The experimental camera owns orientation, automatic zoom and inset.
 
     // Bubble up route info
@@ -624,7 +626,8 @@ const MapContent = ({
             {navigationStyle && isDriver && (
                 <DriverFollowCamera following={isFollowing} position={isValidCoordinate(origin) ? origin : null}
                     heading={heading} guidance={navigationPreview} desiredZoom={desiredZoom}
-                    revision={cameraRevision} onManualInteraction={pauseNavigationFollow} />
+                    revision={cameraRevision} onManualInteraction={pauseNavigationFollow}
+                    onScreenHeading={setProjectedVehicleHeading} />
             )}
             {/* Drivers */}
             {!assignedDriver && !isDriver && drivers.map(driver => (
@@ -649,7 +652,7 @@ const MapContent = ({
                     <div className="relative">
                         <div className="absolute -top-12 left-1/2 -translate-x-1/2 bg-black/80 text-white text-[10px] font-bold px-3 py-1.5 rounded-lg whitespace-nowrap mb-1 flex flex-col items-center">
                             <span>{assignedDriver.plate || "HIGO"}</span>
-                            {routeInfo && <span className="text-green-400 text-[9px]">{routeInfo.duration.text}</span>}
+                            {etaText && <span className="text-green-400 text-[9px]">{etaText}</span>}
                         </div>
                         <VehicleIconWithHeading
                             heading={assignedDriver.heading}
@@ -679,7 +682,7 @@ const MapContent = ({
                 <AdvancedMarker position={origin} zIndex={100}>
                     <div style={{ position: 'relative', width: 0, height: 0 }}>
                         <VehicleIconWithHeading
-                            heading={normalizeHeading((heading ?? 0) - mapHeading)}
+                            heading={navigationMarkerHeading(heading, mapHeading, projectedVehicleHeading)}
                             type={vehicleType} isLarge navigationStyle
                         />
                     </div>
@@ -714,11 +717,11 @@ const MapContent = ({
             )}
 
             {/* ETA Bubble */}
-            {routeInfo && destination && isValidCoordinate(destination) && (
+            {etaText && destination && isValidCoordinate(destination) && (
                 <AdvancedMarker position={destination} zIndex={50}>
                     <div className="mb-14 bg-[#1A1E29] text-white px-3 py-1.5 rounded-xl shadow-xl flex items-center gap-2 border border-white/10">
                         <div className="bg-blue-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md">
-                            {routeInfo.duration.text}
+                            {etaText}
                         </div>
                         <div className="flex flex-col leading-none">
                             <span className="font-bold text-xs">Llegada</span>

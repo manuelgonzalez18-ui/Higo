@@ -22,6 +22,30 @@ const iconByManeuver = {
 export const maneuverIcon = (maneuver) => iconByManeuver[maneuver] || 'navigation';
 export const normalizeHeading = (heading) => Number.isFinite(heading) ? ((heading % 360) + 360) % 360 : 0;
 export const headingDifference = (a, b) => Math.abs(((normalizeHeading(a) - normalizeHeading(b) + 540) % 360) - 180);
+
+// Directions can intentionally return a status without a duration (e.g.
+// near the destination, no route, or retry). Never dereference a missing ETA.
+export function navigationEtaText(routeInfo) {
+    if (!routeInfo || (routeInfo.status && routeInfo.status !== 'ready')) return null;
+    const text = routeInfo.duration?.text;
+    return typeof text === 'string' && text.trim() ? text.trim() : null;
+}
+
+// The top of all three original vehicle assets is north at zero rotation.
+// Use the projected direction when available (even on a tilted/rotated map),
+// otherwise subtract the actual map rotation from the GPS bearing.
+export function navigationMarkerHeading(vehicleHeading, mapHeading, screenHeading) {
+    if (Number.isFinite(screenHeading)) return normalizeHeading(screenHeading);
+    return normalizeHeading(normalizeHeading(vehicleHeading) - normalizeHeading(mapHeading));
+}
+
+export function projectedNavigationHeading(from, to) {
+    if (![from?.x, from?.y, to?.x, to?.y].every(Number.isFinite)) return null;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    if (Math.hypot(dx, dy) < 0.5) return null;
+    return normalizeHeading(Math.atan2(dx, -dy) * 180 / Math.PI);
+}
 export function hasFreshNavigationFix(location, now = Date.now()) {
     const age = now - location?.measuredAt;
     return Number.isFinite(location?.lat) && Math.abs(location.lat) <= 90
@@ -169,4 +193,22 @@ export function navigationCameraCenter({ center, position, projected, anchor, an
         lng: longitudeDelta(center.lng + longitudeDelta(position.lng, anchorGround.lng), 0)
     };
     return Math.abs(center.lat - next.lat) < 0.0000001 && Math.abs(longitudeDelta(center.lng, next.lng)) < 0.0000001 ? null : next;
+}
+
+// A short virtual point in the direction of the GPS bearing is used ONLY
+// to establish the marker's rotation on screen, never to move/snap the car.
+export function navigationHeadingPoint(position, heading, distanceMeters = 30) {
+    if (!finitePosition(position) || !Number.isFinite(heading)
+        || !Number.isFinite(distanceMeters) || distanceMeters <= 0) return null;
+    const rad = Math.PI / 180;
+    const lat = position.lat * rad;
+    const lng = position.lng * rad;
+    const bearing = normalizeHeading(heading) * rad;
+    const delta = distanceMeters / 6371000;
+    const nextLat = Math.asin(Math.max(-1, Math.min(1,
+        Math.sin(lat) * Math.cos(delta) + Math.cos(lat) * Math.sin(delta) * Math.cos(bearing)
+    )));
+    const nextLng = lng + Math.atan2(Math.sin(bearing) * Math.sin(delta) * Math.cos(lat),
+        Math.cos(delta) - Math.sin(lat) * Math.sin(nextLat));
+    return { lat: nextLat / rad, lng: longitudeDelta(nextLng / rad, 0) };
 }

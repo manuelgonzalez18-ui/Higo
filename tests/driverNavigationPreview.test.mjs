@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createNavigationFollowTimeout, navigationViewportAnchor, navigationCameraCenter, resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
+import { navigationEtaText, navigationMarkerHeading, projectedNavigationHeading, navigationHeadingPoint, createNavigationFollowTimeout, navigationViewportAnchor, navigationCameraCenter, resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
 
 test('heading follows shortest rotation over north', () => {
     assert.equal(normalizeHeading(-10), 350);
@@ -160,4 +160,52 @@ test('camera correction moves the live vehicle toward the actual projected ancho
     assert.deepEqual(navigationCameraCenter({ ...args, projected: { x: 195, y: 1500 } }), position);
     assert.deepEqual(navigationCameraCenter({ ...args, projected: null }), position);
     assert.equal(navigationCameraCenter({ ...args, position: { lat: NaN, lng: -66 } }), null);
+});
+
+
+test('arrival and failed Directions statuses never render an ETA without duration', () => {
+    // Reported Android failure: near-destination and unavailable responses
+    // intentionally have no duration; the ETA bubble must not dereference it.
+    for (const route of [null, {}, { status: 'near-destination', steps: [] },
+        { status: 'unavailable', steps: [] }, { status: 'ready', steps: [] },
+        { status: 'ready', duration: {} }, { status: 'ready', duration: { text: '' } },
+        { status: 'unavailable', duration: { text: '5 min' } }]) {
+        assert.equal(navigationEtaText(route), null);
+    }
+    assert.equal(navigationEtaText({ status: 'ready', duration: { text: '4 min' } }), '4 min');
+    assert.equal(navigationEtaText({ duration: { text: '4 min' } }), '4 min');
+});
+
+test('north-facing vehicle assets align to the actual map rotation', () => {
+    for (const bearing of [0, 90, 180, 270, 359]) {
+        assert.equal(navigationMarkerHeading(bearing, bearing, null), 0);
+        assert.equal(navigationMarkerHeading(bearing, 0, null), bearing);
+    }
+    assert.equal(navigationMarkerHeading(10, 350, null), 20);
+    assert.equal(navigationMarkerHeading(350, 10, null), 340);
+    assert.equal(navigationMarkerHeading(90, undefined, null), 90);
+});
+
+test('screen-projected marker follows the forward axis even with tilted map', () => {
+    const center = { x: 120, y: 200 };
+    assert.equal(projectedNavigationHeading(center, { x: 120, y: 170 }), 0);
+    assert.equal(projectedNavigationHeading(center, { x: 150, y: 200 }), 90);
+    assert.equal(projectedNavigationHeading(center, { x: 120, y: 230 }), 180);
+    assert.equal(projectedNavigationHeading(center, { x: 90, y: 200 }), 270);
+    const tilted = projectedNavigationHeading(center, { x: 140, y: 190 });
+    assert.ok(Math.abs(tilted - 63.4349) < 0.001);
+    assert.equal(navigationMarkerHeading(45, 0, tilted), tilted);
+    assert.equal(projectedNavigationHeading(center, center), null);
+    assert.equal(projectedNavigationHeading(null, center), null);
+});
+
+test('virtual heading point projects north east south and west without modifying actual GPS position', () => {
+    const p = Object.freeze({ lat: 10.48, lng: -66.09 });
+    const [north, east, south, west] = [0, 90, 180, 270].map(heading => navigationHeadingPoint(p, heading));
+    assert.ok(north.lat > p.lat && Math.abs(north.lng - p.lng) < 1e-8);
+    assert.ok(east.lng > p.lng);
+    assert.ok(south.lat < p.lat && Math.abs(south.lng - p.lng) < 1e-8);
+    assert.ok(west.lng < p.lng);
+    assert.deepEqual(p, { lat: 10.48, lng: -66.09 });
+    assert.equal(navigationHeadingPoint(p, NaN), null);
 });
