@@ -27,7 +27,7 @@ El HUD oculta instrucciones de ruta si el GPS no es reciente o su precisión con
 - Ruta por rotonda, desvío y pérdida de señal: comparar la indicación con la ruta y la voz. No dar por válida la guía sin prueba de dispositivo. En la etapa 1, las distancias son aproximaciones de la última respuesta de Directions; no son navegación nativa ni garantizan ajuste al carril.
 - Comprobar mapa en teléfono de gama baja, velocidad cero y velocidad GPS ausente u obsoleta. La lectura debe mostrar — cuando no esté disponible.
 - Verificar llamadas, chat, panel de detalles, espera, pago y acceso al SOS (sin accionarlo).
-- Carro y camioneta orientados al mapa; moto mantiene su marcador lateral existente.
+- El modo de navegación experimental utiliza un nuevo conjunto original de carro, moto con conductor y camioneta vistos desde arriba y orientados al rumbo del GPS. Comprobar que la rotación sea suave, especialmente al cruzar el norte. Los marcadores existentes (incluida la moto lateral) se conservan fuera del modo experimental.
 - Revisar métricas de Directions antes y después; los recálculos del prototipo limitan las solicitudes repetidas por movimiento y tiempo.
 - Probar pasajero, envíos y configuraciones sin flag. Verificar `npm run check` y Quality Gate.
 
@@ -46,3 +46,5 @@ Etapa 2: evaluar Navigation SDK nativo de Android, contrato/consumo, proyecto de
 ## Demostración visual aislada
 
 `VITE_DRIVER_NAVIGATION_DEMO=true npm run build` produce solo `navigation-qa.html`, una pantalla de QA que usa el HUD real con recorrido y velocidad simulados y una vista aérea ilustrativa (geografía ficticia), con opción de cambiar al mapa esquemático. La imagen no es cartografía real. No monta la aplicación, no inicializa Supabase/Firebase, no utiliza Google Maps, no registra service workers y no llama a soporte, telefonía, chats ni SOS. No debe usarse para conducir. En Vercel activar el flag solo en la rama preview experimental, nunca en producción.
+
+La demo permite revisar cada marcador sin reinstalar un selector en la interfaz: `navigation-qa.html?vehicle=carro`, `navigation-qa.html?vehicle=moto` o `navigation-qa.html?vehicle=camioneta`. La aplicación real selecciona el marcador según el vehículo del perfil.

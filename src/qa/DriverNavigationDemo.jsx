@@ -3,9 +3,8 @@ import { createRoot } from 'react-dom/client';
 import DriverNavigationHud from '../components/driver/DriverNavigationHud';
 import '../index.css';
 import 'material-symbols/outlined.css';
-import carMarker from '../../public/markers/car.png?url';
-import motoMarker from '../../public/markers/moto.png?url';
-import vanMarker from '../../public/markers/van.png?url';
+import { getNavigationVehicleMarker } from '../assets/navigationMarkers';
+import { resolveNavigationVehicleKind, resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import satelliteScene from './navigation-aerial.webp?url';
 
 const scenarios = [
@@ -54,14 +53,16 @@ function SchematicMap({ satellite, vehicle, step }) {
         const resize = new ResizeObserver(draw);resize.observe(canvas);draw();return()=>{resize.disconnect(); if (scene) scene.onload = null;};
     }, [satellite]);
     const [x,y]=[[250,440],[275,419],[295,369]][step];
-    const marker = vehicle === 'moto' ? motoMarker : vehicle === 'camioneta' ? vanMarker : carMarker;
+    const marker = getNavigationVehicleMarker(vehicle);
+    const bearing = [0, 60, -20][step];
+    const rotation = resolveVehicleMarkerRotation({ heading: bearing, type: vehicle, navigationPreview: true });
     return <><canvas ref={ref} aria-label={satellite?'Vista aérea ilustrativa de un lugar ficticio':'Mapa esquemático de prueba; no muestra calles ni ubicación reales'} className="absolute inset-0 w-full h-full"/>
-        <img src={marker} alt={vehicle + ' de prueba'} className="absolute w-14 h-14 object-contain drop-shadow-2xl pointer-events-none" style={{left: x/4+'%', top: y/6.5+'%', transform: 'translate(-50%, -50%) rotate(' + (vehicle==='moto'?0:step===1?0:step===2?-110:-90) + 'deg)'}}/></>;
+        <img src={marker.src} alt={vehicle + ' de prueba'} className="absolute w-[68px] h-[68px] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)] pointer-events-none" style={{left: x/4+'%', top: y/6.5+'%', transform: 'translate(-50%, -50%) rotate(' + rotation + 'deg)'}}/></>;
 }
 
 function Demo() {
     const [satellite, setSatellite] = useState(true);
-    const vehicle = 'carro';
+    const vehicle = resolveNavigationVehicleKind(new URLSearchParams(window.location.search).get('vehicle'));
     const [step, setStep] = useState(0);
     const [voice, setVoice] = useState(true);
     const [details, setDetails] = useState(false);

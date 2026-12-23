@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveVehicleMarkerRotation } from '../src/utils/vehicleMarkerRotation.js';
+import { resolveNavigationVehicleKind, resolveVehicleMarkerRotation } from '../src/utils/vehicleMarkerRotation.js';
 import { getRideMessageKey, isRideMessageAtOrAfter } from '../src/utils/rideMessageSync.js';
 
 test('side-profile motorcycle marker remains upright regardless of GPS bearing', () => {
@@ -36,4 +36,23 @@ test('chat synchronization has a stable fallback key for rows without an id', ()
         created_at: '2026-08-05T01:40:01.000Z',
         content: 'Hola',
     }), 'passenger-1:2026-08-05T01:40:01.000Z:Hola');
+});
+
+test('navigation marker categories distinguish car, motorcycle and camioneta', () => {
+    assert.equal(resolveNavigationVehicleKind('standard'), 'carro');
+    assert.equal(resolveNavigationVehicleKind('motorcycle'), 'moto');
+    assert.equal(resolveNavigationVehicleKind('moto'), 'moto');
+    assert.equal(resolveNavigationVehicleKind('camioneta'), 'camioneta');
+    assert.equal(resolveNavigationVehicleKind('van'), 'camioneta');
+    assert.equal(resolveNavigationVehicleKind(null), 'carro');
+});
+test('new north-facing navigation markers rotate together without legacy offsets', () => {
+    for (const type of ['carro', 'moto', 'camioneta']) {
+        assert.equal(resolveVehicleMarkerRotation({heading: 0, type, navigationPreview: true}), 0);
+        assert.equal(resolveVehicleMarkerRotation({heading: 90, type, navigationPreview: true}), 90);
+        assert.equal(resolveVehicleMarkerRotation({heading: 270, type, navigationPreview: true}), 270);
+        assert.equal(resolveVehicleMarkerRotation({heading: 360, type, navigationPreview: true}), 360);
+        assert.equal(resolveVehicleMarkerRotation({heading: -1, type, navigationPreview: true}), -1);
+        assert.equal(resolveVehicleMarkerRotation({heading: NaN, type, navigationPreview: true}), 0);
+    }
 });

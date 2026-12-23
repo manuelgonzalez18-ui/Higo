@@ -4,6 +4,7 @@ import { supabase } from '../services/supabase';
 
 // Import Realistic Icons
 import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '../assets/markers';
+import { getNavigationVehicleMarker } from '../assets/navigationMarkers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
 import { hasFreshNavigationFix, headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
@@ -20,9 +21,10 @@ const isValidCoordinate = (coord) => {
 
 // Directional top-down assets follow the GPS bearing. The motorcycle
 // illustration is a side profile and remains upright to avoid looking fallen.
-const VehicleIconWithHeading = ({ heading, type, isLarge }) => {
+const VehicleIconWithHeading = ({ heading, type, isLarge, navigationPreview = false }) => {
     const smoothHeading = useSmoothHeading(heading);
-    const rotation = resolveVehicleMarkerRotation({ heading: smoothHeading, type });
+    const rotation = resolveVehicleMarkerRotation({ heading: smoothHeading, type, navigationPreview });
+    const navigationMarker = navigationPreview ? getNavigationVehicleMarker(type) : null;
 
     return (
         <div
@@ -36,9 +38,9 @@ const VehicleIconWithHeading = ({ heading, type, isLarge }) => {
             }}
         >
             <img
-                src={getIconForType(type)}
-                className={`${isLarge ? 'w-16 h-16' : 'w-10 h-10'} object-contain drop-shadow-2xl`}
-                alt="vehicle"
+                src={navigationMarker?.src || getIconForType(type)}
+                className={`${navigationPreview ? 'w-[68px] h-[68px] drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)]' : isLarge ? 'w-16 h-16 drop-shadow-2xl' : 'w-10 h-10 drop-shadow-2xl'} object-contain`}
+                alt={navigationMarker ? `Marcador de ${navigationMarker.kind}` : 'vehicle'}
             />
         </div>
     );
@@ -641,6 +643,7 @@ const MapContent = ({
                         heading={navigationPreview ? normalizeHeading((heading ?? 0) - mapHeading) : heading || routeInfo?.next_step?.heading || 0}
                         type={vehicleType}
                         isLarge
+                        navigationPreview={navigationPreview}
                     />
                 </AnimatedVehicleMarker>
             )}
