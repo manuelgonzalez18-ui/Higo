@@ -329,7 +329,8 @@ const MapContent = ({
     const [isFollowing, setIsFollowing] = useState(true);
     const [mapHeading, setMapHeading] = useState(0);
     const [mapTilt, setMapTilt] = useState(0);
-    const [mapTypeId, setMapTypeId] = useState(navigationPreview ? 'roadmap' : 'hybrid');
+    // La navegación conserva la vista satelital híbrida nativa de Higo.
+    const [mapTypeId, setMapTypeId] = useState('hybrid');
     const [navigationColorScheme] = useState(() => {
         const hour = new Date().getHours();
         return hour >= 19 || hour < 6 ? 'DARK' : 'LIGHT';
@@ -726,6 +727,8 @@ const MapContent = ({
                             e.stopPropagation();
                             setMapTypeId(prev => prev === 'roadmap' ? 'hybrid' : 'roadmap');
                         }}
+                        aria-label={mapTypeId === 'hybrid' ? 'Cambiar a mapa vial' : 'Cambiar a vista satelital'}
+                        title={mapTypeId === 'hybrid' ? 'Mapa vial' : 'Vista satelital'}
                         className={`p-2 rounded-full shadow-lg border flex items-center justify-center transition-all active:scale-90 ${mapTypeId === 'hybrid' ? 'bg-blue-600 text-white border-blue-400' : 'bg-white/95 text-black border-gray-200'}`}
                         style={{ width: '42px', height: '42px' }}
                     >
@@ -742,7 +745,7 @@ const MapContent = ({
                             if (navigationPreview && map && isValidCoordinate(origin)) map.panTo(origin);
                             lastForceFollowTime.current = Date.now();
                         }}
-                        className={`p-2 rounded-full shadow-lg border flex items-center justify-center transition-all active:scale-90 ${isFollowing ? 'bg-green-600/95 text-white border-white/20' : 'bg-white/95 text-blue-600 border-blue-500'}`}
+                        className={`p-2 rounded-full shadow-lg border flex items-center justify-center transition-all active:scale-90 ${isFollowing ? (navigationPreview ? 'bg-blue-600/95 text-white border-blue-400' : 'bg-green-600/95 text-white border-white/20') : 'bg-white/95 text-blue-600 border-blue-500'}`}
                         style={{ width: '42px', height: '42px' }}
                     >
                         <span className="material-symbols-outlined text-2xl font-bold">near_me</span>
