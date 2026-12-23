@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { navigationEtaText, navigationMarkerHeading, projectedNavigationHeading, navigationHeadingPoint, createNavigationFollowTimeout, navigationViewportAnchor, navigationCameraCenter, resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
+import { navigationEtaText, navigationMarkerHeading, projectedNavigationHeading, navigationHeadingPoint, createNavigationFollowTimeout, navigationViewportAnchor, navigationCameraCenter, resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin, shouldRequestNavigationRoute, shouldRecoverNavigationFix, isNewNavigationFix, navigationArrivalPrompt, NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS } from '../src/utils/driverNavigationPreview.js';
 
 test('heading follows shortest rotation over north', () => {
     assert.equal(normalizeHeading(-10), 350);
@@ -80,8 +80,8 @@ test('preview voice prompts use the upcoming maneuver and stable key across rout
 });
 test('failed routing retries at a bounded interval even without movement', () => {
     const pos = { lat: 10.48, lng: -66.09, requestedAt: 1000 };
-    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 20999, true), false);
-    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, true), true);
+    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 10999, true), false);
+    assert.equal(shouldRefreshRoutingOrigin(pos, pos, 11000, true), true);
     assert.equal(shouldRefreshRoutingOrigin(pos, pos, 21000, false), false);
 });
 
@@ -208,4 +208,58 @@ test('virtual heading point projects north east south and west without modifying
     assert.ok(west.lng < p.lng);
     assert.deepEqual(p, { lat: 10.48, lng: -66.09 });
     assert.equal(navigationHeadingPoint(p, NaN), null);
+});
+
+test('while driving, pending requests survive multiple GPS updates and retry when settled', () => {
+    const previous = { lat: 10.48, lng: -66.09, requestedAt: 1000 };
+    const moved = now => ({ lat: 10.482, lng: -66.09, measuredAt: now, accuracyM: 8 });
+    assert.equal(shouldRequestNavigationRoute(null, moved(1000), 1000, null), true);
+    for (const now of [5000, 9000, 12000, 15999]) {
+        assert.equal(shouldRequestNavigationRoute(previous, moved(now), now, null), false);
+        assert.equal(shouldRequestNavigationRoute(previous, moved(now), now, { requestId: 0, status: 'ready' }), false);
+    }
+    assert.equal(shouldRequestNavigationRoute(previous, moved(16000), 16000, null), true);
+    assert.equal(shouldRequestNavigationRoute(previous, moved(6000), 6000, { requestId: 1000, status: 'ready' }), true);
+    const stationary = now => ({...previous, measuredAt: now, accuracyM: 8});
+    assert.equal(shouldRequestNavigationRoute(previous, stationary(10999), 10999, { requestId: 1000, status: 'unavailable' }), false);
+    assert.equal(shouldRequestNavigationRoute(previous, stationary(11000), 11000, { requestId: 1000, status: 'unavailable' }), true);
+    assert.equal(shouldRequestNavigationRoute(previous, moved(1000), 20000, null), false);
+    assert.equal(NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS, 12000);
+});
+
+test('a valid route without a maneuver keeps useful guidance instead of calculating forever', () => {
+    const fix = {lat: 10.48, lng: -66.09, measuredAt: 1000, accuracyM: 7};
+    assert.equal(navigationCueForFix({status:'ready', steps:[]}, fix, 2000).instruction, 'Sigue la ruta marcada');
+    assert.equal(navigationCueForFix({status:'unavailable', steps:[]}, fix, 2000).instruction, 'Ruta no disponible. Reintentando…');
+});
+
+test('GPS recovery uses a real newer sample and is rate limited', () => {
+    const fix = {lat:10.48,lng:-66.09,measuredAt:1000,accuracyM:7};
+    assert.equal(shouldRecoverNavigationFix(fix, 0, 8999), false);
+    assert.equal(shouldRecoverNavigationFix(fix, 0, 9000), true);
+    assert.equal(shouldRecoverNavigationFix(fix, 8999, 9000), false);
+    assert.equal(isNewNavigationFix(fix, fix, 1000), false);
+    assert.equal(isNewNavigationFix({...fix, measuredAt:9000}, fix, 9000), true);
+    assert.equal(isNewNavigationFix({...fix, measuredAt:9000, accuracyM:100}, fix, 9000), false);
+    assert.equal(isNewNavigationFix({...fix, measuredAt:null}, fix, 9000), false);
+    assert.equal(isNewNavigationFix({...fix, measuredAt:null}, null, 9000), false);
+});
+
+test('arrival has priority near actual target with fresh, accurate GPS, even if routing is unavailable', () => {
+    const target = {lat:10.48,lng:-66.09};
+    const fix = {...target, measuredAt:1000, accuracyM:8, speedMps:1.5};
+    const near = {...fix, lat:10.4801};
+    const alternate = {...fix, lat:10.4803};
+    assert.equal(navigationArrivalPrompt(null, near, target, 2, 2000).text, 'Has llegado a tu destino');
+    assert.equal(navigationArrivalPrompt({status:'unavailable'}, near, target, 1, 2000).text, 'Has llegado al punto de recogida');
+    assert.equal(navigationArrivalPrompt(null, near, target, 0, 2000), null);
+    assert.equal(navigationArrivalPrompt(null, near, target, 2, 16001), null);
+    assert.equal(navigationArrivalPrompt(null, {...near, accuracyM:60}, target, 2, 2000), null);
+    assert.equal(navigationArrivalPrompt(null, {...near, accuracyM:null}, target, 2, 2000), null);
+    assert.equal(navigationArrivalPrompt(null, {...near, speedMps:12}, target, 2, 2000), null);
+    assert.equal(navigationArrivalPrompt(null, alternate, target, 2, 2000), null);
+    const short = {status:'ready',distance:{value:30},calculatedAt:1000,routeAnchor:alternate};
+    assert.equal(navigationArrivalPrompt(short, alternate, target, 2, 2000).key, 'arrival');
+    assert.equal(navigationArrivalPrompt({...short,distance:{value:200}}, alternate, target, 2, 2000), null);
+    assert.equal(navigationArrivalPrompt(short, {...fix,lat:10.481}, target, 2, 2000), null);
 });

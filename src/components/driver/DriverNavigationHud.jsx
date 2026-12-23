@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { navigationCueForFix, speedKmh } from '../../utils/driverNavigationPreview';
+import { navigationArrivalPrompt, navigationCueForFix, speedKmh } from '../../utils/driverNavigationPreview';
 
-export default function DriverNavigationHud({ navInfo, currentLocation, isWaiting, navStep, voiceEnabled, onToggleVoice, onDetails }) {
+export default function DriverNavigationHud({ navInfo, currentLocation, destination, isWaiting, navStep, voiceEnabled, onToggleVoice, onDetails }) {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -9,8 +9,10 @@ export default function DriverNavigationHud({ navInfo, currentLocation, isWaitin
     }, []);
     const timestamp = Math.max(now, Date.now());
     const speed = speedKmh(currentLocation, timestamp);
+    const arrival = navigationArrivalPrompt(navInfo, currentLocation, destination, navStep, timestamp);
     const cue = isWaiting
         ? { icon: 'location_on', instruction: 'Esperando al pasajero', distance: null }
+        : arrival ? { icon: 'flag', instruction: arrival.text, distance: null }
         : navigationCueForFix(navInfo, currentLocation, timestamp);
 
     return (

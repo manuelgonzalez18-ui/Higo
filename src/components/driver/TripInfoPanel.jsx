@@ -28,7 +28,8 @@ const TripInfoPanel = ({
     navigate,
     profile,
     navigationPreview = false,
-    currentLocation
+    currentLocation,
+    navigationTarget
 }) => {
     const [showTripDetails, setShowTripDetails] = useState(false);
     const [isCardMinimized, setIsCardMinimized] = useState(navigationPreview);
@@ -68,7 +69,7 @@ const TripInfoPanel = ({
         <div className={`flex-1 flex flex-col justify-between relative pointer-events-none ${navigationPreview ? "min-h-0 px-3 pt-1 pb-3 gap-2" : "p-4 pt-12"}`}>
             
             {navigationPreview ? (
-                <DriverNavigationHud navInfo={navInfo} currentLocation={currentLocation} isWaiting={navStep === 1 && !!arrivalTime}
+                <DriverNavigationHud navInfo={navInfo} currentLocation={currentLocation} destination={navigationTarget} isWaiting={navStep === 1 && !!arrivalTime}
                     navStep={navStep} voiceEnabled={voiceEnabled} onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
                     onDetails={() => setShowTripDetails(true)} />
             ) : <>

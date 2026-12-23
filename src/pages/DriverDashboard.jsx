@@ -8,7 +8,7 @@ import { useDriverMembership } from '../hooks/useDriverMembership';
 import { useBackgroundLocation } from '../hooks/useBackgroundLocation';
 import { useDriverActiveTrip } from '../hooks/useDriverActiveTrip';
 import { useVoiceNavigation } from '../hooks/useVoiceNavigation';
-import { previewVoicePrompt, resolveDriverNavigationMode } from '../utils/driverNavigationPreview';
+import { navigationArrivalPrompt, previewVoicePrompt, resolveDriverNavigationMode } from '../utils/driverNavigationPreview';
 
 // Modular overlays
 import IncomingRequestCard from '../components/driver/IncomingRequestCard';
@@ -230,20 +230,23 @@ const DriverDashboard = () => {
         }
     }, [profile, activeRide, notifyNewRequest]);
 
-    // Geolocation Hook orchestration
-    const {
-        currentLoc,
-        heading,
-        lastSentTimeRef,
-        lastLocationRef
-    } = useBackgroundLocation(profile, isOnline, activeRide, processRequests);
-
     const { navigationStyle, navigationPreview } = resolveDriverNavigationMode({
         enabled: FEATURES.driverNavigationPreview,
         supportsPreview: supportsDriverNavigationPreview,
         activeRide,
         navStep,
     });
+    // Geolocation Hook orchestration
+    const {
+        currentLoc,
+        heading,
+        lastSentTimeRef,
+        lastLocationRef
+    } = useBackgroundLocation(profile, isOnline, activeRide, processRequests, navigationPreview && !showPaymentQR);
+
+    const navigationTarget = activeRide && navStep === 1
+        ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
+        : activeRide && navStep === 2 ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng } : null;
     // Ignore instructions from the previous leg until the map returns the current route.
     const displayedNavInfo = navigationPreview && (
         navInfo?.navigationRideId !== activeRide?.id || navInfo?.navigationStep !== navStep
@@ -261,20 +264,28 @@ const DriverDashboard = () => {
         speak,
     });
 
-    const previewAnnouncements = useRef({ session: null, keys: new Set() });
+    const previewAnnouncements = useRef({ session: null, keys: new Set(), arrivalAnnounced: false });
     useEffect(() => {
         const session = navigationPreview ? `${activeRide.id}:${navStep}` : null;
         if (previewAnnouncements.current.session !== session) {
-            previewAnnouncements.current = { session, keys: new Set() };
+            previewAnnouncements.current = { session, keys: new Set(), arrivalAnnounced: false };
         }
         if (!navigationPreview || !voiceEnabled || showPaymentQR || (navStep === 1 && arrivalTime)) return;
+        const arrival = navigationArrivalPrompt(displayedNavInfo, currentLoc, navigationTarget, navStep);
+        if (arrival) {
+            if (!previewAnnouncements.current.arrivalAnnounced) {
+                previewAnnouncements.current.arrivalAnnounced = true;
+                speak(arrival.text);
+            }
+            return;
+        }
         const prompt = previewVoicePrompt(displayedNavInfo, currentLoc);
         const keys = previewAnnouncements.current.keys;
         if (!prompt || keys.has(prompt.key)) return;
         keys.add(prompt.key);
         if (keys.size > 100) keys.delete(keys.values().next().value);
         speak(prompt.text);
-    }, [navigationPreview, activeRide?.id, navStep, voiceEnabled, showPaymentQR, arrivalTime, displayedNavInfo, currentLoc, speak]);
+    }, [navigationPreview, activeRide?.id, navStep, voiceEnabled, showPaymentQR, arrivalTime, displayedNavInfo, currentLoc, navigationTarget?.lat, navigationTarget?.lng, speak]);
 
     // Initial User Authentication and session checks
     const checkUser = async () => {
@@ -668,13 +679,7 @@ const DriverDashboard = () => {
                             }
                             : null
                     }
-                    destination={
-                        activeRide && navStep === 1
-                            ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
-                            : (activeRide && navStep === 2
-                                ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng }
-                                : null)
-                    }
+                    destination={navigationTarget}
                     assignedDriver={
                         (currentLoc || lastLocationRef.current) && profile ? {
                             lat: lastLocationRef.current?.latitude || currentLoc?.lat,
@@ -772,6 +777,7 @@ const DriverDashboard = () => {
                         navInfo={displayedNavInfo}
                         navigationPreview={navigationPreview}
                         currentLocation={currentLoc}
+                        navigationTarget={navigationTarget}
                         profile={profile}
                         voiceEnabled={voiceEnabled}
                         setVoiceEnabled={setVoiceEnabled}

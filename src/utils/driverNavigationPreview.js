@@ -51,6 +51,7 @@ export function hasFreshNavigationFix(location, now = Date.now()) {
     return Number.isFinite(location?.lat) && Math.abs(location.lat) <= 90
         && Number.isFinite(location?.lng) && Math.abs(location.lng) <= 180
         && (!Number.isFinite(location.accuracyM) || (location.accuracyM >= 0 && location.accuracyM <= 80))
+        && Number.isFinite(location.measuredAt) && location.measuredAt > 0
         && Number.isFinite(age) && age >= 0 && age <= 15000;
 }
 
@@ -112,7 +113,7 @@ export function navigationCue(routeInfo) {
     const step = first || routeInfo?.next_step;
     return {
         icon: step ? maneuverIcon(step.maneuver) : 'navigation',
-        instruction: step?.instruction?.replace(/<[^>]*>/g, '') || 'Calculando ruta…',
+        instruction: step?.instruction?.replace(/<[^>]*>/g, '') || (routeInfo?.status === 'ready' ? 'Sigue la ruta marcada' : 'Calculando ruta…'),
         distance: step?.maneuver && step.maneuver !== 'straight' ? null : step?.distance?.text || null,
     };
 }
@@ -122,13 +123,63 @@ export const navigationZoom = (routeInfo) => {
     return !Number.isFinite(meters) ? 17 : meters <= 150 ? 18 : meters <= 800 ? 17 : 16;
 };
 
+export const NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS = 12000;
+export const NAVIGATION_ROUTE_RETRY_MS = 10000;
+
+// A moving GPS must not cancel an outstanding Directions request. A watchdog
+// also releases the request slot if the service never initializes.
+export function shouldRequestNavigationRoute(previous, position, now, result) {
+    if (!hasFreshNavigationFix(position, now)) return false;
+    if (!previous) return true;
+    const pending = result?.requestId !== previous.requestedAt;
+    if (pending) return now - previous.requestedAt >= NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS + 3000;
+    return shouldRefreshRoutingOrigin(previous, position, now, result?.status === 'unavailable');
+}
+
+// Refresh only real GPS samples; never turn an old cached sample into a fresh fix.
+export function shouldRecoverNavigationFix(location, lastAttempt, now) {
+    return now - lastAttempt >= 8000
+        && (!hasFreshNavigationFix(location, now) || now - location.measuredAt >= 8000);
+}
+export function isNewNavigationFix(location, previous, now = Date.now()) {
+    return hasFreshNavigationFix(location, now) && (!Number.isFinite(previous?.measuredAt) || location.measuredAt > previous.measuredAt);
+}
+
+function distanceMeters(a, b) {
+    if (!finitePosition(a) || !finitePosition(b)) return Infinity;
+    const rad = Math.PI / 180;
+    const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2
+        + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(longitudeDelta(b.lng, a.lng) * rad / 2) ** 2;
+    return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+
+// Arrival is guidance only, not a ride-state transition. Require a genuine,
+// accurate fix close to the selected pickup/dropoff and a low vehicle speed.
+// A recent short remaining route corroborates the wider arrival radius.
+export function navigationArrivalPrompt(route, location, destination, navStep, now = Date.now()) {
+    if (![1, 2].includes(navStep) || !hasFreshNavigationFix(location, now)
+        || !Number.isFinite(location.accuracyM) || location.accuracyM > 25) return null;
+    const meters = distanceMeters(location, destination);
+    const speed = location.speedMps;
+    if (Number.isFinite(speed) && speed >= 0 && speed > 5) return null;
+    const recentShortRoute = route?.status === 'ready'
+        && Number.isFinite(route.distance?.value) && route.distance.value >= 0 && route.distance.value <= 35
+        && now - route.calculatedAt >= 0 && now - route.calculatedAt <= 15000
+        && distanceMeters(location, route.routeAnchor) <= 25;
+    const close = Number.isFinite(speed) && speed >= 0
+        ? (meters <= 25 || (meters <= 40 && recentShortRoute))
+        : (meters <= 15 && location.accuracyM <= 15);
+    if (!close) return null;
+    return { key: 'arrival', text: navStep === 1 ? 'Has llegado al punto de recogida' : 'Has llegado a tu destino' };
+}
+
 // Limit route refreshes in the experimental view while leaving the vehicle GPS live.
 // This reduces duplicate requests; it is not a substitute for Navigation SDK map matching.
 export function shouldRefreshRoutingOrigin(previous, position, now, retryNeeded = false) {
     if (!Number.isFinite(position?.lat) || !Number.isFinite(position?.lng)) return false;
     if (!previous) return true;
     const age = now - previous.requestedAt;
-    if (retryNeeded && age >= 20000) return true;
+    if (retryNeeded) return age >= NAVIGATION_ROUTE_RETRY_MS;
     const dy = (position.lat - previous.lat) * 111320;
     const dx = (position.lng - previous.lng) * 111320 * Math.cos(position.lat * Math.PI / 180);
     const meters = Math.hypot(dx, dy);
