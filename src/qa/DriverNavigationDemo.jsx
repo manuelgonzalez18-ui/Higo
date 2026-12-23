@@ -49,7 +49,7 @@ function SchematicMap({ night, vehicle, step }) {
 
 function Demo() {
     const [night, setNight] = useState(true);
-    const [vehicle, setVehicle] = useState('carro');
+    const vehicle = 'carro';
     const [step, setStep] = useState(0);
     const [voice, setVoice] = useState(true);
     const [details, setDetails] = useState(false);
@@ -59,19 +59,15 @@ function Demo() {
     useEffect(() => { const timer = setInterval(() => setSampleAt(Date.now()), 1000); return () => clearInterval(timer); }, []);
     const sample = scenarios[step];
     const navInfo = { steps:[{ instruction:'Continúa', distance:{text:sample.distance} },{ instruction:sample.instruction, maneuver:sample.maneuver }] };
-    return <main className="min-h-dvh bg-[#020617] text-white flex flex-col items-center p-3 sm:p-6 gap-3">
-        <header className="w-full max-w-md flex items-center justify-between">
-            <div><strong className="text-xl font-black text-blue-400">higo <span className="text-white">driver</span></strong><p className="text-xs text-slate-300">Simulación visual · sin GPS ni servicios reales</p></div>
-            <button className="rounded-xl border border-white/20 px-3 py-2 text-sm" onClick={()=>setNight(!night)}>{night?'Día':'Noche'}</button>
-        </header>
-        <div className="w-full max-w-md flex gap-2" aria-label="Vehículo de prueba">
-            {['carro','moto','camioneta'].map(v=><button key={v} aria-pressed={vehicle===v} onClick={()=>setVehicle(v)} className={`rounded-lg flex-1 py-2 text-sm capitalize font-bold ${vehicle===v?'bg-blue-600 text-white':'bg-white/10 text-white'}`}>{v}</button>)}
-        </div>
-        <section className="relative isolate w-full max-w-md rounded-3xl overflow-hidden min-h-[590px] h-[72dvh] max-h-[780px] border border-white/15 shadow-2xl">
+    return <main className="min-h-[560px] h-dvh bg-[#020617] text-white flex flex-col items-center sm:p-4">
+        <section className="relative isolate w-full max-w-md flex-1 min-h-0 overflow-hidden sm:rounded-3xl sm:border sm:border-white/15 sm:shadow-2xl">
             <SchematicMap night={night} vehicle={vehicle} step={step}/>
             <div className="relative h-full flex flex-col justify-between p-3 pointer-events-none">
                 <DriverNavigationHud navInfo={navInfo} currentLocation={{speedMps:sample.speed/3.6,measuredAt:sampleAt}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
-                <button type="button" aria-label="Reiniciar simulación" className="self-end rounded-xl bg-[#0F172A] text-white p-3 pointer-events-auto border border-blue-500/40" onClick={()=>{setStep(0);setNotice('Simulación reiniciada');}}>{glyph('my_location')}</button>
+                <div className="self-end flex flex-col gap-2 mt-2 pointer-events-auto">
+                    <button type="button" aria-label={night?'Cambiar a modo día':'Cambiar a modo noche'} title={night?'Modo día':'Modo noche'} className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>setNight(!night)}>{glyph(night?'light_mode':'dark_mode')}</button>
+                    <button type="button" aria-label="Reiniciar simulación" className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>{setStep(0);setNotice('Simulación reiniciada');}}>{glyph('my_location')}</button>
+                </div>
                 <div className="mt-auto bg-[#0F172A]/95 rounded-2xl p-3 border border-white/10 pointer-events-auto">
                     <button type="button" aria-expanded={expanded} aria-label="Ampliar o reducir datos de prueba" onClick={()=>setExpanded(!expanded)} className="w-full flex justify-center py-2"><span className="h-1.5 w-12 rounded-full bg-slate-600"/></button>
                     <div className="flex gap-2 items-center mb-2">
@@ -84,7 +80,10 @@ function Demo() {
             </div>
             {details&&<div className="absolute inset-0 bg-black/70 z-20 flex items-center justify-center p-6"><div className="w-full bg-[#0F172A] rounded-xl p-5"><h2 className="font-bold text-lg">Viaje ficticio</h2><p className="text-sm text-slate-300 mt-2">Ruta dibujada para probar legibilidad, colores y controles. No calcula recorridos ni llama a servicios externos.</p><button className="w-full bg-blue-600 text-white font-bold mt-4 rounded-lg py-2" onClick={()=>setDetails(false)}>Cerrar</button></div></div>}
         </section>
-        <p role="status" className="text-sm text-slate-300 min-h-5">{notice || 'Prueba los controles sin generar llamadas, alertas ni solicitudes a Google.'}</p>
+        <footer className="w-full max-w-md shrink-0 text-center text-[11px] leading-4 text-slate-400 px-3 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+            <p>Simulación visual · sin GPS ni servicios reales</p>
+            {notice && <p role="status" className="text-slate-300">{notice}</p>}
+        </footer>
     </main>;
 }
 createRoot(document.getElementById('root')).render(<Demo/>);
