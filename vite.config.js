@@ -17,6 +17,14 @@ const booleanFlag = (value, fallback = 'false') => {
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
 
+  // QA-only build: no application entry point, public PHP files, service worker or backend initialization.
+  if (booleanFlag(env.VITE_DRIVER_NAVIGATION_DEMO) === 'true') {
+    return {
+      plugins: [react(), tailwindcss()], base: './', publicDir: false,
+      build: { outDir: 'dist', sourcemap: false, rollupOptions: { input: 'navigation-qa.html' } },
+    }
+  }
+
   return {
     plugins: [react(), tailwindcss()],
     base: './',

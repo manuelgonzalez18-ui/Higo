@@ -27,3 +27,7 @@ Usar una cuenta, proyecto y credenciales de mapas autorizados para el entorno QA
 Rollback: construir sin el flag (o con valor false). No hay migraciones, ni cambios de precios, roles o pagos.
 
 Etapa 2: evaluar Navigation SDK nativo de Android, contrato/consumo, proyecto de facturación, puente Capacitor y pruebas en los recorridos reales de Brión antes de adoptar.
+
+## Demostración visual aislada
+
+`VITE_DRIVER_NAVIGATION_DEMO=true npm run build` produce solo `navigation-qa.html`, una pantalla de QA que usa el HUD real con recorrido y velocidad simulados y mapa esquemático. No monta la aplicación, no inicializa Supabase/Firebase, no utiliza Google Maps, no registra service workers y no llama a soporte, telefonía, chats ni SOS. No debe usarse para conducir. En Vercel activar el flag solo en la rama preview experimental, nunca en producción.

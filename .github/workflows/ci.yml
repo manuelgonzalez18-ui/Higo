@@ -110,6 +110,12 @@ jobs:
           VITE_SHOP_ENABLED: 'false'
         run: npm run build
 
+      - name: Isolated navigation design demo build
+        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'agent/driver-navigation-preview')
+        env:
+          VITE_DRIVER_NAVIGATION_DEMO: 'true'
+        run: npm run build
+
   database-migrations:
     name: Replay Supabase migrations
     runs-on: ubuntu-latest
