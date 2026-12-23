@@ -22,7 +22,7 @@ export default function DriverNavigationHud({ navInfo, currentLocation, isWaitin
                     <div className="text-[#78E9CB] font-bold text-lg tabular-nums">
                         {cue.distance ? `En aprox. ${cue.distance}` : (navStep === 1 ? 'Recogida' : 'Destino')}
                     </div>
-                    <h2 className="font-bold text-white text-base leading-snug break-words">{cue.instruction}</h2>
+                    <h2 className="font-bold text-white text-lg leading-snug break-words">{cue.instruction}</h2>
                 </div>
             </div>
             <div className="flex items-center gap-2 px-3 py-2 border-t border-[#36D9B5]/15">

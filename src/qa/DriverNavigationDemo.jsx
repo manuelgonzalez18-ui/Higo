@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client';
 import DriverNavigationHud from '../components/driver/DriverNavigationHud';
 import '../index.css';
 import 'material-symbols/outlined.css';
+import carMarker from '../../public/markers/car.png?url';
+import motoMarker from '../../public/markers/moto.png?url';
+import vanMarker from '../../public/markers/van.png?url';
 
 const scenarios = [
     { maneuver: 'roundabout-right', instruction: 'En la rotonda, toma la segunda salida', distance: '850 m', speed: 36, duration: '18 min', remaining: '12.8 km', eta: '00:28' },
@@ -34,16 +37,14 @@ function SchematicMap({ night, vehicle, step }) {
             const route = [[190,568],[191,518],[220,450],[230,390],[230,355],[236,339],[246,329],[260,325],[274,331],[285,343],[290,355],[306,325],[340,270],[360,180]];
             path(route,night?'#092A29':'#167565',13);path(route,'#36D9B5',8);
             ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillStyle=night?'#B4CBD2':'#4E6971';ctx.fillText('Canal',210,145);ctx.fillText('Vía principal',110,352);ctx.fillText('Sector residencial',311,245);
-            const points=[[190,568],[220,450],[290,355]], [x,y]=points[step];
-            ctx.save();ctx.translate(x,y);ctx.rotate(step===2?0.55:0.15);
-            ctx.shadowColor='#0008';ctx.shadowBlur=10;
-            ctx.fillStyle='#F3FCFF';ctx.beginPath();ctx.roundRect(vehicle==='moto'?-6:-12,-20,vehicle==='moto'?12:24,vehicle==='camioneta'?42:36,6);ctx.fill();
-            ctx.shadowBlur=0;ctx.fillStyle='#163A4D';ctx.fillRect(vehicle==='moto'?-3:-8,-12,vehicle==='moto'?6:16,9);ctx.fillRect(vehicle==='moto'?-3:-8,5,vehicle==='moto'?6:16,7);ctx.restore();
             ctx.fillStyle='#36D9B5';ctx.beginPath();ctx.arc(360,180,8,0,Math.PI*2);ctx.fill();
         };
         const resize = new ResizeObserver(draw);resize.observe(canvas);draw();return()=>resize.disconnect();
-    }, [night, vehicle, step]);
-    return <canvas ref={ref} aria-label="Mapa ficticio de prueba; no muestra calles ni ubicación reales" className="absolute inset-0 w-full h-full"/>;
+    }, [night]);
+    const [x,y]=[[225,420],[230,370],[290,355]][step];
+    const marker = vehicle === 'moto' ? motoMarker : vehicle === 'camioneta' ? vanMarker : carMarker;
+    return <><canvas ref={ref} aria-label="Mapa ficticio de prueba; no muestra calles ni ubicación reales" className="absolute inset-0 w-full h-full"/>
+        <img src={marker} alt={vehicle + ' de prueba'} className="absolute w-14 h-14 object-contain drop-shadow-2xl pointer-events-none" style={{left: x/4+'%', top: y/6.5+'%', transform: 'translate(-50%, -50%) rotate(' + (vehicle==='moto'?0:step===2?-60:-90) + 'deg)'}}/></>;
 }
 
 function Demo() {
@@ -54,6 +55,8 @@ function Demo() {
     const [details, setDetails] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [notice, setNotice] = useState('');
+    const [sampleAt, setSampleAt] = useState(() => Date.now());
+    useEffect(() => { const timer = setInterval(() => setSampleAt(Date.now()), 1000); return () => clearInterval(timer); }, []);
     const sample = scenarios[step];
     const navInfo = { steps:[{ instruction:'Continúa', distance:{text:sample.distance} },{ instruction:sample.instruction, maneuver:sample.maneuver }] };
     return <main className="min-h-dvh bg-[#0A161C] text-white flex flex-col items-center p-3 sm:p-6 gap-3">
@@ -67,7 +70,7 @@ function Demo() {
         <section className="relative isolate w-full max-w-md rounded-3xl overflow-hidden min-h-[590px] h-[72dvh] max-h-[780px] border border-white/15 shadow-2xl">
             <SchematicMap night={night} vehicle={vehicle} step={step}/>
             <div className="relative h-full flex flex-col justify-between p-3 pointer-events-none">
-                <DriverNavigationHud navInfo={navInfo} currentLocation={{speedMps:sample.speed/3.6,measuredAt:Date.now()}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
+                <DriverNavigationHud navInfo={navInfo} currentLocation={{speedMps:sample.speed/3.6,measuredAt:sampleAt}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
                 <button type="button" aria-label="Reiniciar simulación" className="self-end rounded-xl bg-[#102522] text-white p-3 pointer-events-auto border border-[#36D9B5]/40" onClick={()=>{setStep(0);setNotice('Simulación reiniciada');}}>{glyph('my_location')}</button>
                 <div className="mt-auto bg-[#0F172A]/95 rounded-2xl p-3 border border-white/10 pointer-events-auto">
                     <button type="button" aria-expanded={expanded} aria-label="Ampliar o reducir datos de prueba" onClick={()=>setExpanded(!expanded)} className="w-full flex justify-center py-2"><span className="h-1.5 w-12 rounded-full bg-slate-600"/></button>
