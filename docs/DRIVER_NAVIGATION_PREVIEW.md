@@ -11,7 +11,7 @@ npm ci --legacy-peer-deps --no-audit --no-fund
 VITE_DRIVER_NAVIGATION_PREVIEW=true VITE_MAP_ENGINE=google npm run build
 ```
 
-Usar una cuenta, proyecto y credenciales de mapas autorizados para el entorno QA. No publicar esta rama en producción. Las pruebas de ruta requieren conectividad y configuración de Google Maps con un mapa vectorial compatible con el dispositivo; Google puede degradar a raster. La apariencia oscura se selecciona al abrir cada tramo (19:00–05:59 hora local del dispositivo); no cambia la tarifa nocturna.
+Usar una cuenta, proyecto y credenciales de mapas autorizados para el entorno QA. No publicar esta rama en producción. Las pruebas de ruta requieren conectividad y configuración de Google Maps con un mapa vectorial compatible con el dispositivo; Google puede degradar a raster. El mapa inicia con la vista satelital híbrida de Higo (fotografía con nombres de calles). El control de capas permite cambiar al mapa vial; su apariencia oscura se selecciona al abrir cada tramo (19:00–05:59 hora local del dispositivo) y no cambia la tarifa nocturna. El modo oscuro no afecta las imágenes satelitales.
 
 ## Comprobaciones de aceptación
 
@@ -30,4 +30,4 @@ Etapa 2: evaluar Navigation SDK nativo de Android, contrato/consumo, proyecto de
 
 ## Demostración visual aislada
 
-`VITE_DRIVER_NAVIGATION_DEMO=true npm run build` produce solo `navigation-qa.html`, una pantalla de QA que usa el HUD real con recorrido y velocidad simulados y mapa esquemático. No monta la aplicación, no inicializa Supabase/Firebase, no utiliza Google Maps, no registra service workers y no llama a soporte, telefonía, chats ni SOS. No debe usarse para conducir. En Vercel activar el flag solo en la rama preview experimental, nunca en producción.
+`VITE_DRIVER_NAVIGATION_DEMO=true npm run build` produce solo `navigation-qa.html`, una pantalla de QA que usa el HUD real con recorrido y velocidad simulados y una vista aérea ilustrativa (geografía ficticia), con opción de cambiar al mapa esquemático. La imagen no es cartografía real. No monta la aplicación, no inicializa Supabase/Firebase, no utiliza Google Maps, no registra service workers y no llama a soporte, telefonía, chats ni SOS. No debe usarse para conducir. En Vercel activar el flag solo en la rama preview experimental, nunca en producción.

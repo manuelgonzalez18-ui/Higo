@@ -6,6 +6,7 @@ import 'material-symbols/outlined.css';
 import carMarker from '../../public/markers/car.png?url';
 import motoMarker from '../../public/markers/moto.png?url';
 import vanMarker from '../../public/markers/van.png?url';
+import satelliteScene from './navigation-aerial.webp?url';
 
 const scenarios = [
     { maneuver: 'roundabout-right', instruction: 'En la rotonda, toma la segunda salida', distance: '850 m', speed: 36, duration: '18 min', remaining: '12.8 km', eta: '00:28' },
@@ -14,10 +15,11 @@ const scenarios = [
 ];
 const glyph = (name) => <span aria-hidden="true" className="material-symbols-outlined text-xl">{name}</span>;
 
-function SchematicMap({ night, vehicle, step }) {
+function SchematicMap({ satellite, vehicle, step }) {
     const ref = useRef(null);
     useEffect(() => {
         const canvas = ref.current;
+        const scene = satellite ? new Image() : null;
         const draw = () => {
             const rect = canvas.getBoundingClientRect();
             const density = Math.min(window.devicePixelRatio || 1, 2);
@@ -26,29 +28,39 @@ function SchematicMap({ night, vehicle, step }) {
             const ctx = canvas.getContext('2d');
             if (!ctx) return;
             ctx.scale(canvas.width / 400, canvas.height / 650);
-            ctx.fillStyle = night ? '#172033' : '#E8EDF4';
-            ctx.fillRect(0, 0, 400, 650);
-            ctx.fillStyle = night ? '#193D68' : '#B8D7FA';
-            ctx.beginPath(); ctx.moveTo(0, 30); ctx.bezierCurveTo(180, 50, 240, 170, 400, 135); ctx.lineTo(400, 200); ctx.bezierCurveTo(210, 240, 130, 120, 0, 115); ctx.closePath(); ctx.fill();
+            const aerialReady = scene?.complete && scene.naturalWidth > 0;
+            if (aerialReady) {
+                ctx.drawImage(scene, 0, 0, 400, 650);
+                ctx.fillStyle = 'rgba(10, 18, 30, 0.22)';
+                ctx.fillRect(0, 0, 400, 650);
+            } else {
+                ctx.fillStyle = '#172033';
+                ctx.fillRect(0, 0, 400, 650);
+                ctx.fillStyle = '#193D68';
+                ctx.beginPath(); ctx.moveTo(0, 30); ctx.bezierCurveTo(180, 50, 240, 100, 400, 55); ctx.lineTo(400, 125); ctx.bezierCurveTo(210, 200, 130, 125, 0, 110); ctx.closePath(); ctx.fill();
+            }
             const path = (pts, color, width) => { ctx.beginPath(); pts.forEach(([x,y], i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y)); ctx.strokeStyle=color; ctx.lineWidth=width; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.stroke(); };
-            const roads = [[[0,560],[400,470]],[[0,400],[400,270]],[[0,260],[228,315],[400,310]],[[90,650],[152,430],[145,280]],[[350,650],[260,520],[260,355],[325,270],[360,180]],[[30,650],[20,315],[90,230]],[[160,650],[190,560],[310,470]],[[230,650],[220,390],[255,355]],[[0,170],[80,230],[145,280]]];
-            roads.forEach(road=>{path(road,night?'#0F172A':'#B8C5D7',14);path(road,night?'#40516B':'#FFFFFF',8);});
-            ctx.strokeStyle=night?'#64748B':'#F8FAFC';ctx.lineWidth=13;ctx.beginPath();ctx.arc(260,355,30,0,Math.PI*2);ctx.stroke();
-            const route = [[190,568],[191,518],[220,450],[230,390],[230,355],[236,339],[246,329],[260,325],[274,331],[285,343],[290,355],[306,325],[340,270],[360,180]];
-            path(route,night?'#31204A':'#5B21B6',13);path(route,'#8A2BE2',8);
-            ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillStyle=night?'#CBD5E1':'#475569';ctx.fillText('Canal',210,145);ctx.fillText('Vía principal',110,352);ctx.fillText('Sector residencial',311,245);
-            ctx.fillStyle='#8A2BE2';ctx.beginPath();ctx.arc(360,180,8,0,Math.PI*2);ctx.fill();
+            const roads = [[[0,478],[130,521],[242,542]],[[230,650],[239,520],[251,425]],[[0,302],[130,341],[226,371]],[[295,381],[400,400]],[[257,338],[256,256],[245,156]],[[253,257],[128,255],[0,105]],[[256,256],[305,240],[400,218]]];
+            if (!aerialReady) {
+                roads.forEach(road=>{path(road,'#0F172A',14);path(road,'#40516B',8);});
+                ctx.strokeStyle='#64748B';ctx.lineWidth=13;ctx.beginPath();ctx.ellipse(260,381,37,43,0,0,Math.PI*2);ctx.stroke();
+            }
+            const route = [[238,585],[242,527],[245,480],[250,440],[254,424],[275,419],[290,408],[296,389],[295,369],[285,351],[269,340],[260,333],[257,300],[257,263],[266,248],[290,242],[330,233],[369,226]];
+            path(route,aerialReady?'rgba(25,16,37,0.94)':'#31204A',14);path(route,'#8A2BE2',8);
+            if (!aerialReady) { ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillStyle='#CBD5E1';ctx.fillText('Canal',210,145);ctx.fillText('Vía principal',110,352);ctx.fillText('Sector residencial',311,245); }
+            ctx.fillStyle='#8A2BE2';ctx.beginPath();ctx.arc(369,226,7,0,Math.PI*2);ctx.fill();
         };
-        const resize = new ResizeObserver(draw);resize.observe(canvas);draw();return()=>resize.disconnect();
-    }, [night]);
-    const [x,y]=[[225,420],[230,370],[290,355]][step];
+        if (scene) { scene.onload = draw; scene.src = satelliteScene; }
+        const resize = new ResizeObserver(draw);resize.observe(canvas);draw();return()=>{resize.disconnect(); if (scene) scene.onload = null;};
+    }, [satellite]);
+    const [x,y]=[[250,440],[275,419],[295,369]][step];
     const marker = vehicle === 'moto' ? motoMarker : vehicle === 'camioneta' ? vanMarker : carMarker;
-    return <><canvas ref={ref} aria-label="Mapa ficticio de prueba; no muestra calles ni ubicación reales" className="absolute inset-0 w-full h-full"/>
-        <img src={marker} alt={vehicle + ' de prueba'} className="absolute w-14 h-14 object-contain drop-shadow-2xl pointer-events-none" style={{left: x/4+'%', top: y/6.5+'%', transform: 'translate(-50%, -50%) rotate(' + (vehicle==='moto'?0:step===2?-60:-90) + 'deg)'}}/></>;
+    return <><canvas ref={ref} aria-label={satellite?'Vista aérea ilustrativa de un lugar ficticio':'Mapa esquemático de prueba; no muestra calles ni ubicación reales'} className="absolute inset-0 w-full h-full"/>
+        <img src={marker} alt={vehicle + ' de prueba'} className="absolute w-14 h-14 object-contain drop-shadow-2xl pointer-events-none" style={{left: x/4+'%', top: y/6.5+'%', transform: 'translate(-50%, -50%) rotate(' + (vehicle==='moto'?0:step===1?0:step===2?-110:-90) + 'deg)'}}/></>;
 }
 
 function Demo() {
-    const [night, setNight] = useState(true);
+    const [satellite, setSatellite] = useState(true);
     const vehicle = 'carro';
     const [step, setStep] = useState(0);
     const [voice, setVoice] = useState(true);
@@ -61,11 +73,11 @@ function Demo() {
     const navInfo = { steps:[{ instruction:'Continúa', distance:{text:sample.distance} },{ instruction:sample.instruction, maneuver:sample.maneuver }] };
     return <main className="min-h-[560px] h-dvh bg-[#020617] text-white flex flex-col items-center sm:p-4">
         <section className="relative isolate w-full max-w-md flex-1 min-h-0 overflow-hidden sm:rounded-3xl sm:border sm:border-white/15 sm:shadow-2xl">
-            <SchematicMap night={night} vehicle={vehicle} step={step}/>
+            <SchematicMap satellite={satellite} vehicle={vehicle} step={step}/>
             <div className="relative h-full flex flex-col justify-between p-3 pointer-events-none">
                 <DriverNavigationHud navInfo={navInfo} currentLocation={{speedMps:sample.speed/3.6,measuredAt:sampleAt}} navStep={2} voiceEnabled={voice} onToggleVoice={()=>setVoice(!voice)} onDetails={()=>setDetails(true)}/>
                 <div className="self-end flex flex-col gap-2 mt-2 pointer-events-auto">
-                    <button type="button" aria-label={night?'Cambiar a modo día':'Cambiar a modo noche'} title={night?'Modo día':'Modo noche'} className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>setNight(!night)}>{glyph(night?'light_mode':'dark_mode')}</button>
+                    <button type="button" aria-label={satellite?'Cambiar a mapa vial':'Cambiar a vista satelital ilustrativa'} title={satellite?'Mapa vial':'Vista satelital ilustrativa'} className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>setSatellite(!satellite)}>{glyph(satellite?'map':'layers')}</button>
                     <button type="button" aria-label="Reiniciar simulación" className="rounded-xl bg-[#0F172A] text-white w-12 h-12 flex items-center justify-center border border-blue-500/40" onClick={()=>{setStep(0);setNotice('Simulación reiniciada');}}>{glyph('my_location')}</button>
                 </div>
                 <div className="mt-auto bg-[#0F172A]/95 rounded-2xl p-3 border border-white/10 pointer-events-auto">
@@ -78,10 +90,10 @@ function Demo() {
                     <button className="w-full bg-blue-600 text-white rounded-xl py-3 font-bold" onClick={()=>{setStep((step+1)%scenarios.length);setNotice('Avanzó la maniobra de prueba');}}>Simular siguiente maniobra {glyph('arrow_forward')}</button>
                 </div>
             </div>
-            {details&&<div className="absolute inset-0 bg-black/70 z-20 flex items-center justify-center p-6"><div className="w-full bg-[#0F172A] rounded-xl p-5"><h2 className="font-bold text-lg">Viaje ficticio</h2><p className="text-sm text-slate-300 mt-2">Ruta dibujada para probar legibilidad, colores y controles. No calcula recorridos ni llama a servicios externos.</p><button className="w-full bg-blue-600 text-white font-bold mt-4 rounded-lg py-2" onClick={()=>setDetails(false)}>Cerrar</button></div></div>}
+            {details&&<div className="absolute inset-0 bg-black/70 z-20 flex items-center justify-center p-6"><div className="w-full bg-[#0F172A] rounded-xl p-5"><h2 className="font-bold text-lg">Viaje ficticio</h2><p className="text-sm text-slate-300 mt-2">Ruta dibujada sobre una vista aérea ficticia para probar legibilidad, colores y controles. No corresponde a calles reales ni calcula recorridos o llama a servicios externos.</p><button className="w-full bg-blue-600 text-white font-bold mt-4 rounded-lg py-2" onClick={()=>setDetails(false)}>Cerrar</button></div></div>}
         </section>
         <footer className="w-full max-w-md shrink-0 text-center text-[11px] leading-4 text-slate-400 px-3 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
-            <p>Simulación visual · sin GPS ni servicios reales</p>
+            <p>Simulación visual · imagen ficticia · sin GPS</p>
             {notice && <p role="status" className="text-slate-300">{notice}</p>}
         </footer>
     </main>;
