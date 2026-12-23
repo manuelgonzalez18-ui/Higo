@@ -3,11 +3,12 @@ import { supabase, getUserProfile } from '../services/supabase';
 import { acceptRide as acceptRideRequest, areDirectedRideOffersEnabled, listDirectedRideOffers } from '../services/rideApi';
 import { FEATURES } from '../config/features';
 import { useNavigate } from 'react-router-dom';
-import InteractiveMap from '../components/InteractiveMap';
+import InteractiveMap, { supportsDriverNavigationPreview } from '../components/InteractiveMap';
 import { useDriverMembership } from '../hooks/useDriverMembership';
 import { useBackgroundLocation } from '../hooks/useBackgroundLocation';
 import { useDriverActiveTrip } from '../hooks/useDriverActiveTrip';
 import { useVoiceNavigation } from '../hooks/useVoiceNavigation';
+import { navigationArrivalPrompt, previewVoicePrompt, resolveDriverNavigationMode } from '../utils/driverNavigationPreview';
 
 // Modular overlays
 import IncomingRequestCard from '../components/driver/IncomingRequestCard';
@@ -229,24 +230,62 @@ const DriverDashboard = () => {
         }
     }, [profile, activeRide, notifyNewRequest]);
 
+    const { navigationStyle, navigationPreview } = resolveDriverNavigationMode({
+        enabled: FEATURES.driverNavigationPreview,
+        supportsPreview: supportsDriverNavigationPreview,
+        activeRide,
+        navStep,
+    });
     // Geolocation Hook orchestration
     const {
         currentLoc,
         heading,
         lastSentTimeRef,
         lastLocationRef
-    } = useBackgroundLocation(profile, isOnline, activeRide, processRequests);
+    } = useBackgroundLocation(profile, isOnline, activeRide, processRequests, navigationPreview && !showPaymentQR);
+
+    const navigationTarget = activeRide && navStep === 1
+        ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
+        : activeRide && navStep === 2 ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng } : null;
+    // Ignore instructions from the previous leg until the map returns the current route.
+    const displayedNavInfo = navigationPreview && (
+        navInfo?.navigationRideId !== activeRide?.id || navInfo?.navigationStep !== navStep
+    ) ? null : navInfo;
+    const routeDataHandler = useCallback((data) => setNavInfo(data), [setNavInfo]);
 
     // Turn-by-turn voice navigation. Sólo activa cuando hay un viaje
     // activo (no decimos nada al chofer mientras espera solicitudes).
     // El hook anuncia cada maniobra a 300m, vuelve a anunciar a 50m,
     // y dice "Has llegado a tu destino" al final de la ruta.
     useVoiceNavigation({
-        steps:           navInfo?.steps,
+        steps:           displayedNavInfo?.steps,
         currentLocation: currentLoc,
-        enabled:         !!activeRide,
+        enabled:         !!activeRide && !navigationPreview,
         speak,
     });
+
+    const previewAnnouncements = useRef({ session: null, keys: new Set(), arrivalAnnounced: false });
+    useEffect(() => {
+        const session = navigationPreview ? `${activeRide.id}:${navStep}` : null;
+        if (previewAnnouncements.current.session !== session) {
+            previewAnnouncements.current = { session, keys: new Set(), arrivalAnnounced: false };
+        }
+        if (!navigationPreview || !voiceEnabled || showPaymentQR || (navStep === 1 && arrivalTime)) return;
+        const arrival = navigationArrivalPrompt(displayedNavInfo, currentLoc, navigationTarget, navStep);
+        if (arrival) {
+            if (!previewAnnouncements.current.arrivalAnnounced) {
+                previewAnnouncements.current.arrivalAnnounced = true;
+                speak(arrival.text);
+            }
+            return;
+        }
+        const prompt = previewVoicePrompt(displayedNavInfo, currentLoc);
+        const keys = previewAnnouncements.current.keys;
+        if (!prompt || keys.has(prompt.key)) return;
+        keys.add(prompt.key);
+        if (keys.size > 100) keys.delete(keys.values().next().value);
+        speak(prompt.text);
+    }, [navigationPreview, activeRide?.id, navStep, voiceEnabled, showPaymentQR, arrivalTime, displayedNavInfo, currentLoc, navigationTarget?.lat, navigationTarget?.lng, speak]);
 
     // Initial User Authentication and session checks
     const checkUser = async () => {
@@ -627,30 +666,20 @@ const DriverDashboard = () => {
         );
     }
 
-    const routeDataHandler = (data) => {
-        setNavInfo(data);
-    };
-
     return (
-        <div className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
+        <div data-driver-navigation-layout className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
             {/* Background Interactive Map */}
             <div className="absolute inset-0 z-0">
                 <InteractiveMap
                     origin={
-                        (isOnline || activeRide) && (lastLocationRef.current || currentLoc || profile?.curr_lat)
+                        navigationPreview ? currentLoc : (isOnline || activeRide) && (lastLocationRef.current || currentLoc || profile?.curr_lat)
                             ? {
                                 lat: lastLocationRef.current?.latitude || currentLoc?.lat || Number(profile?.curr_lat),
                                 lng: lastLocationRef.current?.longitude || currentLoc?.lng || Number(profile?.curr_lng)
                             }
                             : null
                     }
-                    destination={
-                        activeRide && navStep === 1
-                            ? { lat: activeRide.pickup_lat, lng: activeRide.pickup_lng }
-                            : (activeRide && navStep === 2
-                                ? { lat: activeRide.dropoff_lat, lng: activeRide.dropoff_lng }
-                                : null)
-                    }
+                    destination={navigationTarget}
                     assignedDriver={
                         (currentLoc || lastLocationRef.current) && profile ? {
                             lat: lastLocationRef.current?.latitude || currentLoc?.lat,
@@ -663,7 +692,9 @@ const DriverDashboard = () => {
                     }
                     destinationIconType={navStep === 1 ? 'passenger' : 'flag'}
                     onRouteData={routeDataHandler}
-                    routeColor={navStep === 1 ? "#22C55E" : "#8A2BE2"}
+                    routeColor={navigationPreview && navStep === 1 ? "#2563EB" : navStep === 1 ? "#22C55E" : "#8A2BE2"}
+                    navigationPreview={navigationPreview}
+                    navigationStyle={navigationStyle}
                     isDriver={true}
                     vehicleType={profile?.vehicle_type || 'standard'}
                     enableSimulation={false}
@@ -743,7 +774,11 @@ const DriverDashboard = () => {
                         waitElapsedSec={waitElapsedSec}
                         waitFee={waitFee}
                         completing={completing}
-                        navInfo={navInfo}
+                        navInfo={displayedNavInfo}
+                        navigationPreview={navigationPreview}
+                        currentLocation={currentLoc}
+                        navigationTarget={navigationTarget}
+                        profile={profile}
                         voiceEnabled={voiceEnabled}
                         setVoiceEnabled={setVoiceEnabled}
                         handleMarkArrival={handleMarkArrival}
