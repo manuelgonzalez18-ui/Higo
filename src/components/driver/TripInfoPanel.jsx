@@ -115,7 +115,7 @@ const TripInfoPanel = ({
             </>}
 
             {/* Bottom Panel Container */}
-            <div ref={bottomCardRef} className={`bg-[#0F172A]/95 backdrop-blur-md shadow-2xl border border-white/10 pointer-events-auto animate-in slide-in-from-bottom-10 mt-auto ${navigationPreview ? "rounded-2xl p-3 max-h-[52vh] overflow-y-auto" : "rounded-[32px] p-5"}`}>
+            <div ref={bottomCardRef} data-navigation-sheet={navigationPreview ? '' : undefined} className={`bg-[#0F172A]/95 backdrop-blur-md shadow-2xl border border-white/10 pointer-events-auto animate-in slide-in-from-bottom-10 mt-auto ${navigationPreview ? "rounded-2xl p-3 shrink-0 max-h-[42dvh] overflow-y-auto" : "rounded-[32px] p-5"}`}>
                 
                 {/* Drag Handle / Minimize Toggle */}
                 <button type="button" aria-label={isCardMinimized ? "Ampliar información del viaje" : "Reducir información del viaje"} aria-expanded={!isCardMinimized}

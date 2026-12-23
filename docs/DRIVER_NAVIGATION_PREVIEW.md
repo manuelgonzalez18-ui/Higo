@@ -23,7 +23,7 @@ El HUD oculta instrucciones de ruta si el GPS no es reciente o su precisión con
 
 
 - Antes de aceptar un viaje, ponerse en línea: comprobar vista satelital, vehículo nuevo según el perfil, botón de recentrado azul, zoom y ausencia de instrucciones, ruta y voz. Viaje de prueba: aceptar, llegar a origen, esperar, iniciar y completar; comprobar que vuelve al mismo diseño nuevo sin una ruta residual. Confirmar cobro y estado. No usar SOS real en pruebas.
-- Conducción en simulación/acompañante: zoom, seguimiento, giro, vista cenital y recentrado; verificar que la cámara no persiga gestos manuales; repetir de día y noche.
+- Conducción en simulación/acompañante: zoom, seguimiento, giro, vista cenital y recentrado. El seguimiento vuelve automáticamente tras seis segundos sin gestos manuales (o al tocar recentrar / volver al primer plano). La cámara ajusta el zoom según la maniobra y usa la proyección de Google para mantener el marcador GPS entre la tarjeta superior e inferior, incluso con instrucciones largas o tarjeta ampliada. Verificar que no quede oculto, probar zoom y arrastre, espera, recogida y destino; repetir de día y noche.
 - Ruta por rotonda, desvío y pérdida de señal: comparar la indicación con la ruta y la voz. No dar por válida la guía sin prueba de dispositivo. En la etapa 1, las distancias son aproximaciones de la última respuesta de Directions; no son navegación nativa ni garantizan ajuste al carril.
 - Comprobar mapa en teléfono de gama baja, velocidad cero y velocidad GPS ausente u obsoleta. La lectura debe mostrar — cuando no esté disponible.
 - Verificar llamadas, chat, panel de detalles, espera, pago y acceso al SOS (sin accionarlo).

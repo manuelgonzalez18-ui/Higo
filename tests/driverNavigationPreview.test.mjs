@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
+import { createNavigationFollowTimeout, navigationViewportAnchor, navigationCameraCenter, resolveDriverNavigationMode, hasFreshNavigationFix, navigationCueForFix, previewVoicePrompt, headingDifference, maneuverIcon, navigationCue, navigationZoom, normalizeHeading, speedKmh, shouldRefreshRoutingOrigin } from '../src/utils/driverNavigationPreview.js';
 
 test('heading follows shortest rotation over north', () => {
     assert.equal(normalizeHeading(-10), 350);
@@ -116,4 +116,48 @@ test('delivery, unsupported map engines and disabled flag retain their existing 
             assert.deepEqual(resolveDriverNavigationMode({ ...flags, supportsPreview: false, activeRide, navStep }), legacy);
         }
     }
+});
+
+
+test('follow resumes automatically and repeated gestures postpone the timeout; recenter cancels it', () => {
+    let counter = 0; let resumed = 0;
+    const timers = new Map();
+    const timeout = createNavigationFollowTimeout(() => resumed++, {
+        setTimer: (callback, delay) => { assert.equal(delay, 6000); const id = ++counter; timers.set(id, callback); return id; },
+        clearTimer: id => timers.delete(id)
+    });
+    timeout.schedule();
+    timeout.schedule();
+    assert.equal(timers.size, 1);
+    const [id, fire] = [...timers][0];
+    timers.delete(id); fire();
+    assert.equal(resumed, 1);
+    timeout.schedule(); timeout.cancel();
+    assert.equal(timers.size, 0);
+});
+
+test('camera anchor remains inside the visible gap as maneuver and sheet heights change', () => {
+    const viewport = { width: 390, height: 860, top: 0 };
+    for (const [top, bottom] of [[275, 650], [260, 580], [330, 490]]) {
+        const anchor = navigationViewportAnchor(viewport, { bottom: top }, { top: bottom });
+        assert.equal(anchor.x, 195);
+        assert.ok(anchor.y >= top + 42 && anchor.y <= bottom - 42);
+        assert.ok(anchor.y >= (top + bottom) / 2);
+    }
+    assert.deepEqual(navigationViewportAnchor(viewport, null, null, false), { x: 195, y: 430 });
+    assert.equal(navigationViewportAnchor({ ...viewport, top: 30 }, { bottom: 305 }, { top: 680 }).y,
+        navigationViewportAnchor(viewport, { bottom: 275 }, { top: 650 }).y);
+});
+
+test('camera correction moves the live vehicle toward the actual projected anchor', () => {
+    const center = { lat: 10.48, lng: -66.09 }, position = { lat: 10.4801, lng: -66.0901 };
+    const anchor = { x: 195, y: 480 };
+    const args = { center, position, anchor, width: 390, height: 860, anchorGround: { lat: 10.4798, lng: -66.0902 } };
+    const next = navigationCameraCenter({ ...args, projected: { x: 195, y: 430 } });
+    assert.ok(Math.abs(next.lat - 10.4803) < 1e-8);
+    assert.ok(Math.abs(next.lng - (-66.0899)) < 1e-8);
+    assert.equal(navigationCameraCenter({ ...args, projected: { x: 197, y: 481 } }), null);
+    assert.deepEqual(navigationCameraCenter({ ...args, projected: { x: 195, y: 1500 } }), position);
+    assert.deepEqual(navigationCameraCenter({ ...args, projected: null }), position);
+    assert.equal(navigationCameraCenter({ ...args, position: { lat: NaN, lng: -66 } }), null);
 });

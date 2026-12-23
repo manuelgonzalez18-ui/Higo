@@ -7,7 +7,8 @@ import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '.
 import { getNavigationVehicleMarker } from '../assets/navigationMarkers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
-import { hasFreshNavigationFix, headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
+import { createNavigationFollowTimeout, hasFreshNavigationFix, headingDifference, navigationZoom, normalizeHeading, shouldRefreshRoutingOrigin } from '../utils/driverNavigationPreview';
+import DriverFollowCamera from './DriverFollowCamera';
 const EMPTY_WAYPOINTS = [];
 
 // Fallback Center
@@ -348,6 +349,31 @@ const MapContent = ({
 }) => {
     const map = useMap();
     const [isFollowing, setIsFollowing] = useState(true);
+    const [cameraRevision, setCameraRevision] = useState(0);
+    const followTimeoutRef = useRef(null);
+    const resumeNavigationFollow = useCallback(() => {
+        followTimeoutRef.current?.cancel();
+        setIsFollowing(true);
+        setCameraRevision(previous => previous + 1);
+    }, []);
+    const pauseNavigationFollow = useCallback(() => {
+        setIsFollowing(false);
+        followTimeoutRef.current?.schedule();
+    }, []);
+    useEffect(() => {
+        if (!navigationStyle) return;
+        const timeout = createNavigationFollowTimeout(resumeNavigationFollow);
+        followTimeoutRef.current = timeout;
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') resumeNavigationFollow();
+        };
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            timeout.cancel();
+            followTimeoutRef.current = null;
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [navigationStyle, resumeNavigationFollow]);
     const [mapHeading, setMapHeading] = useState(0);
     const [mapTilt, setMapTilt] = useState(0);
     // La navegación conserva la vista satelital híbrida nativa de Higo.
@@ -368,26 +394,30 @@ const MapContent = ({
         const navStateChanged = activeRideId !== prevRideIdRef.current || navStep !== prevNavStepRef.current;
 
         if (destination || (isNavigationActive && navStateChanged)) {
-            setIsFollowing(true);
-            setMapTilt(navigationPreview ? 55 : 45);
+            if (navigationStyle) resumeNavigationFollow();
+            else {
+                setIsFollowing(true);
+                setMapTilt(45);
+            }
             lastForceFollowTime.current = Date.now();
         }
         prevNavStepRef.current = navStep;
         prevRideIdRef.current = activeRideId;
-    }, [destination?.lat, destination?.lng, activeRideId, navStep, navigationPreview]);
+    }, [destination?.lat, destination?.lng, activeRideId, navStep, navigationStyle, resumeNavigationFollow]);
 
     // Also reset when entering "Online" mode (origin first arrival)
     useEffect(() => {
         if (origin && !prevOriginRef.current && isValidCoordinate(origin)) {
-            setIsFollowing(true);
+            if (navigationStyle) resumeNavigationFollow();
+            else setIsFollowing(true);
             lastForceFollowTime.current = Date.now();
         }
         prevOriginRef.current = origin;
-    }, [origin?.lat, origin?.lng]);
+    }, [origin?.lat, origin?.lng, navigationStyle, resumeNavigationFollow]);
 
     // SYNC MAP POSITION & ORIENTATION: Follow vehicle in 3D
     useEffect(() => {
-        if (!map || !isFollowing) return;
+        if (!map || !isFollowing || navigationStyle) return;
 
         let target = null;
         let vHeading = 0;
@@ -403,7 +433,7 @@ const MapContent = ({
         if (target) {
             map.panTo(target);
             if (vHeading !== undefined) {
-                setMapHeading(navigationStyle ? normalizeHeading(vHeading) : vHeading);
+                setMapHeading(vHeading);
             }
         }
     }, [map, isFollowing, isDriver, origin, heading, assignedDriver, navigationStyle]);
@@ -419,9 +449,7 @@ const MapContent = ({
             ? { ...origin, requestedAt: now } : previous);
     }, [navigationPreview, origin?.lat, origin?.lng, origin?.measuredAt, routeInfo?.status]);
     const desiredZoom = navigationZoom(routeInfo);
-    useEffect(() => {
-        if (navigationPreview && map && isFollowing) map.setZoom(desiredZoom);
-    }, [navigationPreview, map, isFollowing, desiredZoom]);
+    // The experimental camera owns orientation, automatic zoom and inset.
 
     // Bubble up route info
     useEffect(() => {
@@ -524,12 +552,12 @@ const MapContent = ({
             defaultZoom={navigationPreview ? 17 : navigationStyle ? 16 : 15}
             renderingType={navigationStyle ? 'VECTOR' : undefined}
             colorScheme={navigationStyle ? navigationColorScheme : undefined}
-            heading={mapHeading}
-            tilt={mapTilt}
+            heading={navigationStyle ? undefined : mapHeading}
+            tilt={navigationStyle ? undefined : mapTilt}
             mapTypeId={mapTypeId}
             onHeadingChange={(e) => {
                 if (navigationStyle) {
-                    if (!isFollowing) setMapHeading(e.detail.heading);
+                    setMapHeading(e.detail.heading);
                     return;
                 }
                 setMapHeading(e.detail.heading);
@@ -543,7 +571,7 @@ const MapContent = ({
             }}
             onTiltChange={(e) => {
                 if (navigationStyle) {
-                    if (!isFollowing) setMapTilt(e.detail.tilt);
+                    setMapTilt(e.detail.tilt);
                     return;
                 }
                 setMapTilt(e.detail.tilt);
@@ -580,14 +608,24 @@ const MapContent = ({
                 ]
             }}
             onDragstart={() => {
+                if (navigationStyle) {
+                    pauseNavigationFollow();
+                    return;
+                }
                 const now = Date.now();
-                const timeSinceForce = now - lastForceFollowTime.current;
-                if (!navigationStyle && timeSinceForce < 2000) return;
+                if (now - lastForceFollowTime.current < 2000) return;
                 setIsFollowing(false);
                 lastInteractionTime.current = now;
             }}
+            onDrag={navigationStyle ? pauseNavigationFollow : undefined}
+            onDragend={navigationStyle ? pauseNavigationFollow : undefined}
             className="w-full h-full"
         >
+            {navigationStyle && isDriver && (
+                <DriverFollowCamera following={isFollowing} position={isValidCoordinate(origin) ? origin : null}
+                    heading={heading} guidance={navigationPreview} desiredZoom={desiredZoom}
+                    revision={cameraRevision} onManualInteraction={pauseNavigationFollow} />
+            )}
             {/* Drivers */}
             {!assignedDriver && !isDriver && drivers.map(driver => (
                 <AnimatedVehicleMarker
@@ -635,19 +673,22 @@ const MapContent = ({
             )}
 
             {/* Driver Self Marker */}
-            {isDriver && origin && isValidCoordinate(origin) && (
-                <AnimatedVehicleMarker
-                    position={navigationStyle ? origin : snapToPolyline(origin, routeInfo?.overviewPath)}
-                    zIndex={100}
-                >
-                    <VehicleIconWithHeading
-                        heading={navigationStyle ? normalizeHeading((heading ?? 0) - mapHeading) : heading || routeInfo?.next_step?.heading || 0}
-                        type={vehicleType}
-                        isLarge
-                        navigationStyle={navigationStyle}
-                    />
+            {isDriver && origin && isValidCoordinate(origin) && (navigationStyle ? (
+                // Camera and the new marker use the same GPS coordinate;
+                // avoid a separately delayed marker during large GPS updates.
+                <AdvancedMarker position={origin} zIndex={100}>
+                    <div style={{ position: 'relative', width: 0, height: 0 }}>
+                        <VehicleIconWithHeading
+                            heading={normalizeHeading((heading ?? 0) - mapHeading)}
+                            type={vehicleType} isLarge navigationStyle
+                        />
+                    </div>
+                </AdvancedMarker>
+            ) : (
+                <AnimatedVehicleMarker position={snapToPolyline(origin, routeInfo?.overviewPath)} zIndex={100}>
+                    <VehicleIconWithHeading heading={heading || routeInfo?.next_step?.heading || 0} type={vehicleType} isLarge />
                 </AnimatedVehicleMarker>
-            )}
+            ))}
 
             {/* Intermediate stop markers */}
             {normalizeRouteWaypoints(markersProp).map((stop, index) => (
@@ -706,7 +747,7 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (navigationPreview) setIsFollowing(false);
+                            if (navigationPreview) pauseNavigationFollow();
                             if (map) map.setZoom(map.getZoom() + 1);
                         }}
                         className="bg-white/95 text-black p-2 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition-all active:scale-90"
@@ -719,7 +760,7 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (navigationPreview) setIsFollowing(false);
+                            if (navigationPreview) pauseNavigationFollow();
                             if (map) map.setZoom(map.getZoom() - 1);
                         }}
                         className="bg-white/95 text-black p-2 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition-all active:scale-90"
@@ -732,9 +773,13 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            if (navigationStyle) setIsFollowing(false);
-                            setMapHeading(0);
-                            setMapTilt(0); // Reset tilt too for a flat view
+                            if (navigationStyle) {
+                                pauseNavigationFollow();
+                                map?.moveCamera({ heading: 0, tilt: 0 });
+                            } else {
+                                setMapHeading(0);
+                                setMapTilt(0); // Reset tilt too for a flat view
+                            }
                         }}
                         className="bg-white/95 text-black p-2 rounded-full shadow-lg border border-gray-200 flex items-center justify-center transition-all active:scale-90"
                         style={{ width: '42px', height: '42px' }}
@@ -762,12 +807,15 @@ const MapContent = ({
                     <button
                         onClick={(e) => {
                             e.stopPropagation();
-                            setIsFollowing(true);
-                            setMapHeading(navigationStyle ? normalizeHeading(heading) : 0);
-                            setMapTilt(navigationPreview ? 55 : 0);
-                            if (navigationStyle && map && isValidCoordinate(origin)) map.panTo(origin);
-                            lastForceFollowTime.current = Date.now();
+                            if (navigationStyle) resumeNavigationFollow();
+                            else {
+                                setIsFollowing(true);
+                                setMapHeading(0);
+                                setMapTilt(0);
+                                lastForceFollowTime.current = Date.now();
+                            }
                         }}
+                        aria-label={isFollowing ? 'Seguimiento activo' : 'Volver a seguir el vehículo'}
                         className={`p-2 rounded-full shadow-lg border flex items-center justify-center transition-all active:scale-90 ${isFollowing ? (navigationStyle ? 'bg-blue-600/95 text-white border-blue-400' : 'bg-green-600/95 text-white border-white/20') : 'bg-white/95 text-blue-600 border-blue-500'}`}
                         style={{ width: '42px', height: '42px' }}
                     >

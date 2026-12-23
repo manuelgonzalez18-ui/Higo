@@ -656,7 +656,7 @@ const DriverDashboard = () => {
     }
 
     return (
-        <div className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
+        <div data-driver-navigation-layout className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
             {/* Background Interactive Map */}
             <div className="absolute inset-0 z-0">
                 <InteractiveMap

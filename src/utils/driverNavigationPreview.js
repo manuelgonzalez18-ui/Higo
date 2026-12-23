@@ -110,3 +110,63 @@ export function shouldRefreshRoutingOrigin(previous, position, now, retryNeeded 
     const meters = Math.hypot(dx, dy);
     return (age >= 4000 && meters >= 12) || (age >= 20000 && meters >= 3);
 }
+
+
+// Keep manual map exploration temporary; repeated gestures extend the window.
+// Injected timers let tests verify disengage/re-engage without real time delays.
+export const NAVIGATION_FOLLOW_RESUME_MS = 6000;
+export function createNavigationFollowTimeout(onResume, {
+    setTimer = setTimeout, clearTimer = clearTimeout, delay = NAVIGATION_FOLLOW_RESUME_MS
+} = {}) {
+    let timer = null;
+    const cancel = () => {
+        if (timer !== null) clearTimer(timer);
+        timer = null;
+    };
+    return {
+        cancel,
+        schedule() {
+            cancel();
+            timer = setTimer(() => { timer = null; onResume(); }, delay);
+        }
+    };
+}
+
+// All rectangles are in CSS viewport pixels. Keep the vehicle in the lower
+// portion of the actual unobstructed gap, leaving room for the route ahead.
+export function navigationViewportAnchor(viewport, upperCard, lowerCard, guidance = true) {
+    const { width, height, top } = viewport;
+    if (!guidance || !upperCard || !lowerCard) return { x: width / 2, y: height / 2 };
+    const upper = Math.min(height, Math.max(0, upperCard.bottom - top));
+    const lower = Math.min(height, Math.max(0, lowerCard.top - top));
+    const gap = Math.max(0, lower - upper);
+    const margin = Math.min(42, gap / 2);
+    const y = Math.min(lower - margin, Math.max(upper + margin, upper + gap * 0.62));
+    return { x: width / 2, y: Math.max(0, Math.min(height, gap > 0 ? y : (upper + lower) / 2)) };
+}
+
+const finitePosition = point => Number.isFinite(point?.lat) && Math.abs(point.lat) <= 90
+    && Number.isFinite(point?.lng) && Math.abs(point.lng) <= 180;
+const longitudeDelta = (a, b) => ((a - b + 540) % 360) - 180;
+
+// The projection returns the ground coordinate currently at the desired
+// screen pixel. Translate the current map center by its displacement from
+// the live vehicle. This works with the map's actual rotation/tilt and layer.
+export function navigationCameraCenter({ center, position, projected, anchor, anchorGround, width, height }) {
+    if (!finitePosition(position)) return null;
+    if (!finitePosition(center)) return position;
+    if (!projected || !Number.isFinite(projected.x) || !Number.isFinite(projected.y)
+        || !finitePosition(anchorGround)
+        || Math.abs(projected.x - anchor.x) > width
+        || Math.abs(projected.y - anchor.y) > height) {
+        // Reacquire a vehicle far outside the map before applying its inset.
+        return Math.abs(center.lat - position.lat) < 0.0000001
+            && Math.abs(longitudeDelta(center.lng, position.lng)) < 0.0000001 ? null : position;
+    }
+    if (Math.hypot(projected.x - anchor.x, projected.y - anchor.y) <= 5) return null;
+    const next = {
+        lat: Math.max(-85, Math.min(85, center.lat + position.lat - anchorGround.lat)),
+        lng: longitudeDelta(center.lng + longitudeDelta(position.lng, anchorGround.lng), 0)
+    };
+    return Math.abs(center.lat - next.lat) < 0.0000001 && Math.abs(longitudeDelta(center.lng, next.lng)) < 0.0000001 ? null : next;
+}

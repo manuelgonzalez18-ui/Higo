@@ -14,7 +14,7 @@ export default function DriverNavigationHud({ navInfo, currentLocation, isWaitin
         : navigationCueForFix(navInfo, currentLocation, timestamp);
 
     return (
-        <section aria-label="Navegación Higo" className="w-full max-w-md mx-auto bg-[#0F172A]/95 rounded-2xl border border-blue-500/30 shadow-xl pointer-events-auto overflow-hidden">
+        <section data-navigation-hud aria-label="Navegación Higo" className="w-full max-w-md mx-auto bg-[#0F172A]/95 rounded-2xl border border-blue-500/30 shadow-xl pointer-events-auto shrink-0 max-h-[32dvh] overflow-y-auto">
             <div className="flex items-center gap-3 p-3 min-w-0">
                 <div className="w-14 h-14 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
                     <span aria-hidden="true" className="material-symbols-outlined text-4xl">{cue.icon}</span>
