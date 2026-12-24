@@ -48,8 +48,8 @@ test('admin support renders Google Maps URLs as clickable links', () => {
     assert.match(page, /text-blue-400 underline/);
 });
 
-test('release is Higo 1.5.36 build 68', () => {
+test('release is Higo 1.5.37 build 69', () => {
     const gradle = read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 68/);
-    assert.match(gradle, /versionName "1\.5\.36"/);
+    assert.match(gradle, /versionCode 69/);
+    assert.match(gradle, /versionName "1\.5\.37"/);
 });

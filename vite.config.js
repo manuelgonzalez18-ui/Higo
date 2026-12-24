@@ -16,6 +16,7 @@ const booleanFlag = (value, fallback = 'false') => {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
+  const androidRelease = booleanFlag(env.VITE_ANDROID_RELEASE) === 'true'
 
   // QA-only build: no application entry point, public PHP files, service worker or backend initialization.
   if (booleanFlag(env.VITE_DRIVER_NAVIGATION_DEMO) === 'true') {
@@ -42,9 +43,11 @@ export default defineConfig(({ mode }) => {
       sourcemap: false,
       rollupOptions: {
         output: {
-          entryFileNames: 'assets/[name].js',
+          // Native updates must never reference a previous build's entry or assets.
+          entryFileNames: androidRelease ? 'assets/[name]-[hash].js' : 'assets/[name].js',
           chunkFileNames: 'assets/[name]-[hash].js',
           assetFileNames: (info) => {
+            if (androidRelease) return 'assets/[name]-[hash][extname]'
             if (/\.(woff2?|ttf|eot|png|jpe?g|gif|svg)$/.test(info.name || '')) {
               return 'assets/[name]-[hash][extname]'
             }
