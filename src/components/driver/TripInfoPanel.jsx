@@ -61,8 +61,13 @@ const TripInfoPanel = ({
     const isSenderPayer = isDelivery && (activeRide.delivery_info?.payer === 'sender' || activeRide.payer === 'sender');
 
     // Route calculation helper
-    const etaTime = navInfo?.duration?.value
-        ? new Date(Date.now() + navInfo.duration.value * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    const retainingRoute = navigationPreview && navInfo?.status === 'retrying';
+    const estimatePrefix = retainingRoute ? '≈ ' : '';
+    const etaMs = navInfo?.duration?.value
+        ? (retainingRoute ? navInfo.estimatedAt : Date.now()) + navInfo.duration.value * 1000
+        : null;
+    const etaTime = Number.isFinite(etaMs) && (!retainingRoute || etaMs >= Date.now())
+        ? estimatePrefix + new Date(etaMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
         : "--:--";
 
     return (
@@ -189,13 +194,13 @@ const TripInfoPanel = ({
                             <div>
                                 <p className="text-[8px] text-gray-500 font-bold uppercase tracking-wider mb-0.5">TIEMPO</p>
                                 <p className="text-white font-bold text-sm truncate">
-                                    {navInfo?.duration?.text?.split(' ')[0] || "--"} <span className="text-[10px] font-normal text-gray-400">{navInfo?.duration?.text?.split(' ')[1] || "min"}</span>
+                                    {navInfo?.duration?.text ? estimatePrefix + navInfo.duration.text.split(' ')[0] : "--"} <span className="text-[10px] font-normal text-gray-400">{navInfo?.duration?.text?.split(' ')[1] || "min"}</span>
                                 </p>
                             </div>
                             <div className="border-l border-white/5 pl-3">
                                 <p className="text-[8px] text-gray-500 font-bold uppercase tracking-wider mb-0.5">DISTANCIA</p>
                                 <p className="text-white font-bold text-sm truncate">
-                                    {navInfo?.distance?.text?.split(' ')[0] || "--"} <span className="text-[10px] font-normal text-gray-400">{navInfo?.distance?.text?.split(' ')[1] || "km"}</span>
+                                    {navInfo?.distance?.text ? estimatePrefix + navInfo.distance.text.split(' ')[0] : "--"} <span className="text-[10px] font-normal text-gray-400">{navInfo?.distance?.text?.split(' ')[1] || "km"}</span>
                                 </p>
                             </div>
                             <div className="border-l border-white/5 pl-3">
@@ -206,7 +211,7 @@ const TripInfoPanel = ({
                             </div>
                         </div>}
                         {navigationPreview && isCardMinimized && <div className="flex items-center justify-between gap-2 text-sm text-white font-semibold mb-2 px-1 tabular-nums">
-                            <span>{navInfo?.duration?.text || "— min"}</span><span>{navInfo?.distance?.text || "— km"}</span><span>{etaTime}</span>
+                            <span>{navInfo?.duration?.text ? estimatePrefix + navInfo.duration.text : "— min"}</span><span>{navInfo?.distance?.text ? estimatePrefix + navInfo.distance.text : "— km"}</span><span>{etaTime}</span>
                         </div>}
                     </>
                 )}

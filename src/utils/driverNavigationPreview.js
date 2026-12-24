@@ -59,6 +59,9 @@ export function navigationCueForFix(routeInfo, location, now = Date.now()) {
     if (!hasFreshNavigationFix(location, now)) {
         return { icon: 'gps_off', instruction: 'Esperando señal GPS', distance: null };
     }
+    if (routeInfo?.status === 'retrying') {
+        return { icon: 'sync', instruction: 'Actualizando ruta…', distance: null };
+    }
     if (routeInfo?.status === 'unavailable') {
         return { icon: 'sync_problem', instruction: 'Ruta no disponible. Reintentando…', distance: null };
     }
@@ -125,6 +128,88 @@ export const navigationZoom = (routeInfo) => {
 
 export const NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS = 12000;
 export const NAVIGATION_ROUTE_RETRY_MS = 10000;
+export const NAVIGATION_ROUTE_RETAIN_MS = 60000;
+export const NAVIGATION_ROUTE_CORRIDOR_METERS = 45;
+
+// Keep diagnostic codes only; the original error may contain a request or coordinates.
+export function navigationRouteFailureCode(error) {
+    const value = typeof error === 'string' ? error : [error?.code, error?.status, error?.message].filter(Boolean).join(' ');
+    return value.toUpperCase().match(/OVER_QUERY_LIMIT|REQUEST_DENIED|INVALID_REQUEST|ZERO_RESULTS|NOT_FOUND|UNKNOWN_ERROR|MAX_WAYPOINTS_EXCEEDED|ROUTE_TIMEOUT|SERVICE_TIMEOUT|EMPTY_RESULT|NETWORK_ERROR/)?.[0] || 'UNKNOWN_ERROR';
+}
+
+export function navigationRouteRetryDelay(result) {
+    const code = result?.failureCode;
+    const base = ['REQUEST_DENIED', 'INVALID_REQUEST', 'MAX_WAYPOINTS_EXCEEDED'].includes(code) ? 30000
+        : code === 'OVER_QUERY_LIMIT' ? 15000
+        : ['ZERO_RESULTS', 'NOT_FOUND', 'EMPTY_RESULT'].includes(code) ? 5000 : 3000;
+    const attempts = Math.max(1, Math.min(5, Number(result?.failureCount) || 1));
+    return Math.min(30000, base * 2 ** (attempts - 1));
+}
+
+// Keep the last actual successful response isolated to the same ride/leg/destination.
+// Repeated failures never refresh its original timestamp or duplicate its data.
+export function mergeNavigationRouteResult(previous, result) {
+    if (!result?.routeSession) return result;
+    const sameSession = previous?.routeSession === result.routeSession;
+    if (sameSession && previous.requestId > result.requestId) return previous;
+    if (result.status !== 'unavailable') return result;
+    if (sameSession && previous.requestId === result.requestId
+        && ['ready', 'unavailable', 'near-destination'].includes(previous.status)) return previous;
+    const lastReadyRoute = sameSession
+        ? previous.status === 'ready' ? previous : previous.lastReadyRoute || null
+        : null;
+    return {
+        ...result,
+        steps: [],
+        failedAt: Number.isFinite(result.failedAt) ? result.failedAt : Date.now(),
+        failureCode: navigationRouteFailureCode(result.failureCode),
+        failureCount: sameSession && previous.status === 'unavailable' ? (previous.failureCount || 1) + 1 : 1,
+        lastReadyRoute,
+    };
+}
+
+// Distance to a REAL road polyline (not a straight line to the destination).
+// Local metric projection is sufficient for the small retention corridor.
+export function navigationDistanceToRoute(position, path) {
+    if (!finitePosition(position) || !Array.isArray(path) || path.length < 2) return Infinity;
+    const scaleX = 111320 * Math.cos(position.lat * Math.PI / 180);
+    const local = point => ({
+        x: longitudeDelta(point.lng, position.lng) * scaleX,
+        y: (point.lat - position.lat) * 111320,
+    });
+    let nearest = Infinity;
+    for (let i = 1; i < path.length; i++) {
+        if (!finitePosition(path[i - 1]) || !finitePosition(path[i])) continue;
+        const a = local(path[i - 1]);
+        const b = local(path[i]);
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = dx * dx + dy * dy;
+        const t = len > 0 ? Math.max(0, Math.min(1, -(a.x * dx + a.y * dy) / len)) : 0;
+        nearest = Math.min(nearest, Math.hypot(a.x + dx * t, a.y + dy * t));
+    }
+    return nearest;
+}
+
+export function canRetainNavigationRoute(route, position, now) {
+    return route?.status === 'ready' && Number.isFinite(route.calculatedAt)
+        && now >= route.calculatedAt && now - route.calculatedAt <= NAVIGATION_ROUTE_RETAIN_MS
+        && hasFreshNavigationFix(position, now)
+        && Number.isFinite(position.accuracyM) && position.accuracyM <= 35
+        && navigationDistanceToRoute(position, route.overviewPath) + position.accuracyM <= NAVIGATION_ROUTE_CORRIDOR_METERS;
+}
+
+// During retry only display the last real route as an explicitly approximate
+// reference. Never issue an old turn or turn on voice/route-based arrival.
+export function navigationRouteView(result, position, now = Date.now()) {
+    if (result?.status !== 'unavailable') return result;
+    const saved = result.lastReadyRoute;
+    if (saved?.routeSession !== result.routeSession || !canRetainNavigationRoute(saved, position, now)) return result;
+    return {
+        ...result, status: 'retrying', estimatedAt: saved.calculatedAt,
+        duration: saved.duration, distance: saved.distance,
+        overviewPath: saved.overviewPath, steps: [], next_step: null,
+    };
+}
 
 // A moving GPS must not cancel an outstanding Directions request. A watchdog
 // also releases the request slot if the service never initializes.
@@ -133,6 +218,9 @@ export function shouldRequestNavigationRoute(previous, position, now, result) {
     if (!previous) return true;
     const pending = result?.requestId !== previous.requestedAt;
     if (pending) return now - previous.requestedAt >= NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS + 3000;
+    if (result?.status === 'unavailable' && Number.isFinite(result.failedAt)) {
+        return now - result.failedAt >= navigationRouteRetryDelay(result);
+    }
     return shouldRefreshRoutingOrigin(previous, position, now, result?.status === 'unavailable');
 }
 

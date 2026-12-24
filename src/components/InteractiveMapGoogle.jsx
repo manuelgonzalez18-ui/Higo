@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { APIProvider, Map, AdvancedMarker, Pin, useMap, useMapsLibrary, MapControl, ControlPosition } from '@vis.gl/react-google-maps';
 import { supabase } from '../services/supabase';
 import { FEATURES } from '../config/features';
@@ -8,7 +8,7 @@ import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '.
 import { getNavigationVehicleMarker } from '../assets/navigationMarkers';
 import { resolveVehicleMarkerRotation } from '../utils/vehicleMarkerRotation';
 import { normalizeRouteWaypoints } from '../utils/routeWaypoints';
-import { createNavigationFollowTimeout, hasFreshNavigationFix, headingDifference, navigationArrivalPrompt, navigationEtaText, navigationMarkerHeading, navigationZoom, NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS, shouldRequestNavigationRoute } from '../utils/driverNavigationPreview';
+import { createNavigationFollowTimeout, hasFreshNavigationFix, headingDifference, navigationArrivalPrompt, navigationEtaText, navigationMarkerHeading, navigationZoom, NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS, shouldRequestNavigationRoute, navigationRouteFailureCode, mergeNavigationRouteResult, navigationRouteView } from '../utils/driverNavigationPreview';
 import DriverFollowCamera from './DriverFollowCamera';
 const EMPTY_WAYPOINTS = [];
 
@@ -65,7 +65,7 @@ const getIconForType = (type) => {
 };
 
 
-const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteData, routeColor, navigationPreview, routeSession }) => {
+const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteData, routeColor, navigationPreview, routeSession, showNavigationRoute }) => {
     const map = useMap();
     const routesLibrary = useMapsLibrary('routes');
     const [directionsService, setDirectionsService] = useState(null);
@@ -89,6 +89,14 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
         return () => renderer.setMap(null);
     }, [routesLibrary, map, navigationPreview, routeColor]);
 
+    // A failed refresh does not erase a last valid polyline. The live GPS
+    // and the retained route's age/corridor decide whether it stays visible.
+    useEffect(() => {
+        if (navigationPreview && directionsRenderer) {
+            directionsRenderer.setMap(showNavigationRoute ? map : null);
+        }
+    }, [navigationPreview, directionsRenderer, showNavigationRoute, map]);
+
     useEffect(() => {
         if (!directionsService || !directionsRenderer || !origin || !destination) return;
 
@@ -105,13 +113,14 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
         }
 
         let cancelled = false;
-        const fail = () => {
+        const fail = reason => {
             if (cancelled || !navigationPreview) return;
             cancelled = true;
-            directionsRenderer.setMap(null);
-            emit({ status: 'unavailable', steps: [] });
+            const failureCode = navigationRouteFailureCode(reason);
+            console.warn('[higo-route] unavailable:', failureCode);
+            emit({ status: 'unavailable', steps: [], failureCode, failedAt: Date.now() });
         };
-        const timeout = navigationPreview ? setTimeout(fail, NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS) : null;
+        const timeout = navigationPreview ? setTimeout(() => fail('ROUTE_TIMEOUT'), NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS) : null;
         Promise.resolve().then(() => directionsService.route({
             origin: { lat: origin.lat, lng: origin.lng },
             destination: { lat: destination.lat, lng: destination.lng },
@@ -129,14 +138,10 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
             const firstLeg = legs[0];
             const overviewPath = response.routes?.[0]?.overview_path || [];
             if (navigationPreview && (!firstLeg || (!overviewPath.length && !firstLeg.steps?.length))) {
-                directionsRenderer.setMap(null);
-                emit({ status: 'unavailable', steps: [] });
+                fail('EMPTY_RESULT');
                 return;
             }
-            if (navigationPreview) directionsRenderer.setMap(map);
-            directionsRenderer.setDirections(response);
-            setRoutes(response.routes);
-
+            let routeData = null;
             if (firstLeg && onRouteData) {
                 const nextStep = firstLeg.steps?.[0];
                 let nextHeading = 0;
@@ -178,7 +183,7 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
                 const totalDuration = legs.reduce((sum, leg) => sum + Number(leg.duration?.value || 0), 0);
                 const finalLeg = legs[legs.length - 1];
 
-                emit({
+                routeData = {
                     ...(navigationPreview ? { status: 'ready', calculatedAt: Date.now(), routeAnchor: { lat: origin.lat, lng: origin.lng } } : {}),
                     duration: { value: totalDuration, text: `${Math.max(1, Math.round(totalDuration / 60))} min` },
                     distance: { value: totalDistance, text: `${(totalDistance / 1000).toFixed(1)} km` },
@@ -192,13 +197,19 @@ const Directions = ({ origin, destination, waypoints = EMPTY_WAYPOINTS, onRouteD
                         maneuver: nextStep.maneuver,
                         heading: nextHeading
                     } : null
-                });
+                };
             }
+            // Never overwrite a successful polyline with a response that
+            // failed validation or could not be parsed.
+            if (navigationPreview) directionsRenderer.setMap(map);
+            directionsRenderer.setDirections(response);
+            setRoutes(response.routes);
+            if (routeData) emit(routeData);
         }).catch(e => {
             if (!cancelled) {
-                console.error("Directions request failed", e);
                 clearTimeout(timeout);
-                fail();
+                if (navigationPreview) fail(e);
+                else console.error("Directions request failed", e);
             }
         });
         return () => { cancelled = true; clearTimeout(timeout); };
@@ -458,32 +469,43 @@ const MapContent = ({
     // Route Data for ETA Bubble
     const [rawRouteInfo, setRouteInfo] = useState(null);
     const routeSession = navigationPreview ? `${activeRideId}:${navStep}:${destination?.lat}:${destination?.lng}` : null;
-    const routeInfo = navigationPreview && rawRouteInfo?.routeSession !== routeSession ? null : rawRouteInfo;
+    const routeResult = navigationPreview && rawRouteInfo?.routeSession !== routeSession ? null : rawRouteInfo;
+    const [routeClock, setRouteClock] = useState(Date.now);
+    useEffect(() => {
+        if (!navigationPreview || routeResult?.status !== 'unavailable' || !routeResult.lastReadyRoute) return;
+        setRouteClock(Date.now());
+        const timer = setInterval(() => setRouteClock(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [navigationPreview, routeResult]);
+    const routeInfo = useMemo(() => navigationPreview
+        ? navigationRouteView(routeResult, origin, Math.max(routeClock, Date.now()))
+        : routeResult, [navigationPreview, routeResult, origin?.lat, origin?.lng, origin?.measuredAt, origin?.accuracyM, routeClock]);
+    const recordRouteResult = useCallback(result => setRouteInfo(previous => mergeNavigationRouteResult(previous, result)), []);
     const [routingOrigin, setRoutingOrigin] = useState(null);
     useEffect(() => {
         if (!navigationPreview || !isValidCoordinate(origin) || !isValidCoordinate(destination)) return;
         const refresh = () => {
             const now = Date.now();
             setRoutingOrigin(previous => shouldRequestNavigationRoute(
-                previous?.routeSession === routeSession ? previous : null, origin, now, routeInfo)
+                previous?.routeSession === routeSession ? previous : null, origin, now, routeResult)
                 ? { ...origin, requestedAt: now, routeSession } : previous);
         };
         refresh();
         const timer = setInterval(refresh, 1000);
         return () => clearInterval(timer);
-    }, [navigationPreview, origin?.lat, origin?.lng, origin?.measuredAt, origin?.accuracyM, routeSession, routeInfo]);
+    }, [navigationPreview, origin?.lat, origin?.lng, origin?.measuredAt, origin?.accuracyM, routeSession, routeResult]);
     // A missing Maps routes library must also leave "Calculando ruta" after a
     // bounded interval; Directions may not have initialized its own timer.
     useEffect(() => {
         if (!navigationPreview || routingOrigin?.routeSession !== routeSession
-            || routeInfo?.requestId === routingOrigin.requestedAt) return;
+            || routeResult?.requestId === routingOrigin.requestedAt) return;
         const requestId = routingOrigin.requestedAt;
-        const timer = setTimeout(() => setRouteInfo(previous =>
-            previous?.routeSession === routeSession && previous.requestId === requestId ? previous
-                : { status: 'unavailable', steps: [], routeSession, requestId }
-        ), Math.max(0, requestId + NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS + 1000 - Date.now()));
+        const timer = setTimeout(() => recordRouteResult({
+            status: 'unavailable', steps: [], routeSession, requestId,
+            failureCode: 'SERVICE_TIMEOUT', failedAt: Date.now(),
+        }), Math.max(0, requestId + NAVIGATION_ROUTE_REQUEST_TIMEOUT_MS + 1000 - Date.now()));
         return () => clearTimeout(timer);
-    }, [navigationPreview, routeSession, routingOrigin, routeInfo?.requestId]);
+    }, [navigationPreview, routeSession, routingOrigin, routeResult?.requestId, recordRouteResult]);
     const desiredZoom = navigationZoom(routeInfo);
     const etaText = navigationPreview && navigationArrivalPrompt(routeInfo, origin, destination, navStep)
         ? null : navigationEtaText(routeInfo);
@@ -779,9 +801,10 @@ const MapContent = ({
                     origin={navigationPreview ? routingOrigin : origin}
                     destination={destination}
                     waypoints={markersProp}
-                    onRouteData={setRouteInfo}
+                    onRouteData={recordRouteResult}
                     routeColor={routeColor}
                     navigationPreview={navigationPreview}
+                    showNavigationRoute={routeInfo?.status === 'ready' || routeInfo?.status === 'retrying'}
                 />
             )}
 

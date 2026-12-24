@@ -20,10 +20,10 @@ export const PAYMENT_METHODS = {
     icon: 'building-library',
     requiresReference: true
   },
-  ZELLE: {
-    id: 'zelle',
-    label: 'Zelle',
-    description: 'Pago en dólares vía Zelle',
+  BINANCE: {
+    id: 'binance',
+    label: 'Binance',
+    description: 'Pago acordado directamente mediante Binance',
     icon: 'currency-dollar',
     requiresReference: true
   },
