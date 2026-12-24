@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Geolocation } from '@capacitor/geolocation';
+import { isNewNavigationFix, shouldRecoverNavigationFix } from '../utils/driverNavigationPreview';
 import { supabase } from '../services/supabase';
 import { listDirectedRideOffers } from '../services/rideApi';
 import { FEATURES } from '../config/features';
@@ -15,11 +17,14 @@ const DB_SYNC_MIN_METERS = 20;
 const NEARBY_POLL_MIN_MS = 30000;
 const OFFER_REFRESH_DEBOUNCE_MS = 150;
 
-export function useBackgroundLocation(profile, isOnline, activeRide, processRequests) {
+export function useBackgroundLocation(profile, isOnline, activeRide, processRequests, refreshNavigationFix = false) {
     const [currentLoc, setCurrentLoc] = useState(null);
     const [heading, setHeading] = useState(0);
 
     const lastLocationRef = useRef(null);
+    const latestFixRef = useRef(null);
+    const navigationFixEnabledRef = useRef(refreshNavigationFix);
+    useEffect(() => { navigationFixEnabledRef.current = refreshNavigationFix; }, [refreshNavigationFix]);
     const headingRef = useRef(0);
     const lastSentTimeRef = useRef(0);
     const profileRef = useRef(profile);
@@ -176,11 +181,13 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             }
         };
 
-        const handleLocation = async ({ latitude, longitude, gpsBearing = 0, speed = 0 }) => {
+        const handleLocation = async ({ latitude, longitude, gpsBearing = null, speed = null, measuredAt = null, accuracyM = null }) => {
             if (stopped) return;
+            if (navigationFixEnabledRef.current && Number.isFinite(measuredAt)
+                && Number.isFinite(latestFixRef.current?.measuredAt) && measuredAt <= latestFixRef.current.measuredAt) return;
 
             let newHeading = headingRef.current || 0;
-            if (speed > 1.5 && gpsBearing) {
+            if (speed > 1.5 && Number.isFinite(gpsBearing) && gpsBearing >= 0) {
                 newHeading = gpsBearing;
             } else if (lastLocationRef.current) {
                 const distance = getDistanceFromLatLonInKm(
@@ -202,7 +209,9 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
             headingRef.current = newHeading;
             setHeading(newHeading);
             lastLocationRef.current = { latitude, longitude };
-            setCurrentLoc({ lat: latitude, lng: longitude });
+            const fix = { lat: latitude, lng: longitude, speedMps: speed, accuracyM, measuredAt: Number.isFinite(measuredAt) && measuredAt > 0 ? measuredAt : (navigationFixEnabledRef.current ? null : Date.now()) };
+            latestFixRef.current = fix;
+            setCurrentLoc(fix);
 
             const currentProfile = profileRef.current;
             if (!currentProfile?.id) return;
@@ -249,8 +258,10 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                         handleLocation({
                             latitude: position.coords.latitude,
                             longitude: position.coords.longitude,
-                            gpsBearing: position.coords.heading || 0,
-                            speed: position.coords.speed || 0,
+                            gpsBearing: position.coords.heading,
+                            speed: position.coords.speed,
+                            measuredAt: position.timestamp,
+                            accuracyM: position.coords.accuracy,
                         });
                     },
                     (error) => console.warn('[driver-location] web geolocation:', error),
@@ -268,7 +279,7 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                 console.warn('[driver-location] permission check failed:', error);
             }
 
-            watcherId = await BackgroundGeolocation.addWatcher(
+            const id = await BackgroundGeolocation.addWatcher(
                 {
                     backgroundMessage: 'Higo Driver está activo en segundo plano',
                     backgroundTitle: 'Buscando viajes...',
@@ -289,17 +300,48 @@ export function useBackgroundLocation(profile, isOnline, activeRide, processRequ
                     await handleLocation({
                         latitude: location.latitude,
                         longitude: location.longitude,
-                        gpsBearing: location.bearing || 0,
-                        speed: location.speed || 0,
+                        gpsBearing: location.bearing ?? null,
+                        speed: location.speed ?? null,
+                        measuredAt: location.time ?? null,
+                        accuracyM: location.accuracy ?? null,
                     });
                 },
             );
+            if (stopped) await stopWatcher(id);
+            else watcherId = id;
         };
 
-        startTracking();
+        let recovering = false;
+        let lastAttempt = 0;
+        const recoverNavigationFix = async () => {
+            if (stopped || recovering || !isOnline || !navigationFixEnabledRef.current
+                || document.visibilityState !== 'visible'
+                || !shouldRecoverNavigationFix(latestFixRef.current, lastAttempt, Date.now())) return;
+            recovering = true;
+            lastAttempt = Date.now();
+            try {
+                const granted = await Geolocation.checkPermissions();
+                if (granted.location !== 'granted' && granted.coarseLocation !== 'granted') return;
+                const sample = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 7000, maximumAge: 0 });
+                const fix = { lat: sample.coords.latitude, lng: sample.coords.longitude, measuredAt: sample.timestamp, accuracyM: sample.coords.accuracy };
+                if (!stopped && navigationFixEnabledRef.current && document.visibilityState === 'visible'
+                    && isNewNavigationFix(fix, latestFixRef.current)) {
+                    await handleLocation({ latitude: fix.lat, longitude: fix.lng,
+                        gpsBearing: sample.coords.heading, speed: sample.coords.speed,
+                        measuredAt: fix.measuredAt, accuracyM: fix.accuracyM });
+                }
+            } catch (error) {
+                console.warn('[driver-location] foreground GPS refresh:', error?.message || error);
+            } finally {
+                recovering = false;
+            }
+        };
+        const recoveryTimer = Capacitor.isNativePlatform() && isOnline ? setInterval(recoverNavigationFix, 3000) : null;
+        startTracking().catch(error => console.warn('[driver-location] watcher failed:', error?.message || error));
 
         return () => {
             stopped = true;
+            clearInterval(recoveryTimer);
             stopWatcher(watcherId);
         };
     }, [isOnline, processRequests]);

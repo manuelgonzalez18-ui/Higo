@@ -7,9 +7,9 @@ android {
         applicationId "com.higoapp.ve"
         minSdkVersion 24
         targetSdkVersion 36
-        // Higo 1.5.35: includes Tacarigua Centro name, coordinates and tariff alias; El 50 pricing fix; API 36.
-        versionCode 67
-        versionName "1.5.35"
+        // Higo 1.5.36: navigation improvements and GPS-confirmed arrival; preserve 1.5.35 fixes.
+        versionCode 68
+        versionName "1.5.36"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
@@ -29,6 +29,9 @@ android {
     }
     buildTypes {
         release {
+            if (project.hasProperty('HIGO_NAV_QA')) {
+                versionNameSuffix '-nav-qa'
+            }
             signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

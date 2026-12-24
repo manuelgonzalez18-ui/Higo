@@ -13,6 +13,7 @@ export const FEATURES = Object.freeze({
     // RPC failures and falls back to the legacy single-plan catalog safely.
     unifiedMembershipCheckout: readBoolean(import.meta.env.VITE_UNIFIED_MEMBERSHIP_CHECKOUT, true),
     directedRideOffers: readBoolean(import.meta.env.VITE_DIRECTED_RIDE_OFFERS, false),
+    driverNavigationPreview: readBoolean(import.meta.env.VITE_DRIVER_NAVIGATION_PREVIEW, false),
     adminMfa: readBoolean(import.meta.env.VITE_ADMIN_MFA_UI, true),
 });
 
