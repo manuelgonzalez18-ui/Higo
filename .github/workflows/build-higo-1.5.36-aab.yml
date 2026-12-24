@@ -94,7 +94,7 @@ jobs:
           npm run build
           test -f dist/index.html
           test ! -f dist/navigation-qa.html
-          node --test tests/driverNavigationPreview.test.mjs tests/rideExperienceRegression.test.mjs
+          node --test tests/driverNavigationPreview.test.mjs tests/rideExperienceRegression.test.mjs tests/ride-bcv.test.mjs
 
       - name: Sync Capacitor Android
         run: npx cap sync android
@@ -133,15 +133,24 @@ jobs:
           AAB=android/app/build/outputs/bundle/release/app-release.aab
           APK=android/app/build/outputs/apk/release/app-release.apk
           test -s "$AAB" && test -s "$APK"
-          jarsigner -verify "$AAB" | grep -F "jar verified."
+          jarsigner -verify "$AAB" > /tmp/higo-aab-verification.txt
+          grep -F "jar verified." /tmp/higo-aab-verification.txt
           SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
           "$SIGNER" verify --print-certs "$APK" > /tmp/higo-apk-signature.txt
-          AAB_CERT=$(keytool -printcert -jarfile "$AAB" | awk '/SHA256:/{gsub(/:/,"",$2); print tolower($2); exit}')
-          APK_CERT=$(awk -F ': ' '/certificate SHA-256 digest:/{print tolower($2); exit}' /tmp/higo-apk-signature.txt)
-          test -n "$AAB_CERT" && test "$AAB_CERT" = "$APK_CERT"
+          echo "APK signature verified"
+          keytool -printcert -rfc -jarfile "$AAB" > /tmp/higo-aab-cert.pem
+          AAB_CERT=$(openssl x509 -in /tmp/higo-aab-cert.pem -outform DER | sha256sum | cut -d' ' -f1)
+          APK_CERT=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+).*$/\1/p' /tmp/higo-apk-signature.txt | head -1 | tr 'A-F' 'a-f')
+          if [ -z "$APK_CERT" ]; then
+            echo "::error::Could not extract APK signing certificate digest"
+            exit 1
+          fi
+          test "$AAB_CERT" = "$APK_CERT" || { echo "::error::AAB and APK signing certificates differ"; exit 1; }
+          echo "AAB and APK use the same signing certificate"
           "$(dirname "$SIGNER")/aapt" dump badging "$APK" > /tmp/higo-apk-badging.txt
-          grep -F "package: name='com.higoapp.ve' versionCode='68' versionName='1.5.36'" /tmp/higo-apk-badging.txt
+          grep '^package:' /tmp/higo-apk-badging.txt | grep -F "name='com.higoapp.ve'" | grep -F "versionCode='68'" | grep -F "versionName='1.5.36'"
           grep -F "targetSdkVersion:'36'" /tmp/higo-apk-badging.txt
+          echo "Package and version verified"
           python3 - "$AAB" <<'PY'
           import sys, zipfile
           with zipfile.ZipFile(sys.argv[1]) as z:
@@ -150,10 +159,10 @@ jobs:
               assert 'base/assets/public/index.html' in names
               assert not any(n.endswith('/navigation-qa.html') for n in names)
               js = b'\n'.join(z.read(n) for n in names if n.startswith('base/assets/public/') and n.endswith('.js'))
-              for value in ('Has llegado a tu destino', 'Has llegado al punto de recogida', 'Sigue la ruta marcada', 'Ruta no disponible', 'foreground GPS refresh'):
+              for value in ('Has llegado a tu destino', 'Has llegado al punto de recogida', 'Sigue la ruta marcada', 'Ruta no disponible', 'foreground GPS refresh', 'Tasa BCV no disponible', 'Tasa BCV · 1 USD = Bs.'):
                   assert value.encode() in js, value
               assert z.testzip() is None
-          print('AAB firmado: bundle web de navegación y revisión de integridad correctos.')
+          print('AAB firmado: bundle web de navegación, equivalentes BCV y revisión de integridad correctos.')
           PY
 
       - name: Prepare release artifacts
