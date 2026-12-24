@@ -1,0 +1,192 @@
+name: Build Higo 1.5.36 AAB
+
+# Private, signed Play Console artifact only. No app store or web deployment.
+on:
+  push:
+    branches:
+      - release/higo-1.5.36-68
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Test and build signed Android release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Verify Higo 1.5.36 release contract
+        run: |
+          grep -q 'minSdkVersion 24' android/app/build.gradle
+          grep -q 'minSdkVersion = 24' android/build.gradle
+          grep -q 'compileSdk 36' android/app/build.gradle
+          grep -q 'targetSdkVersion 36' android/app/build.gradle
+          grep -q 'compileSdkVersion = 36' android/build.gradle
+          grep -q 'targetSdkVersion = 36' android/build.gradle
+          grep -q 'versionCode 68' android/app/build.gradle
+          grep -q 'versionName "1.5.36"' android/app/build.gradle
+          grep -q "El equivalente en bolívares se determina al momento del pago." src/components/driver/PaymentReceiptModal.jsx
+          ! grep -q 'getOfficialBcvRate' src/components/driver/PaymentReceiptModal.jsx
+          ! grep -q 'Tasa oficial BCV' src/components/driver/PaymentReceiptModal.jsx
+          echo "Building Higo 1.5.36 (68) from $(git rev-parse --short HEAD)"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify / install Android API 36
+        run: |
+          test -n "$ANDROID_HOME" || { echo "::error::ANDROID_HOME no está disponible"; exit 1; }
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36"
+          fi
+          test -d "$ANDROID_HOME/platforms/android-36" || { echo "::error::Android API 36 no está disponible"; exit 1; }
+          ls "$ANDROID_HOME/platforms" | tail -n 10
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps --no-audit --no-fund
+
+      - name: Run release regressions
+        run: |
+          npm run check:migrations
+          npm run test:run
+          node --test tests/pricingLocation.test.mjs
+
+      - name: Build production web bundle
+        env:
+          VITE_SHOP_ENABLED: 'false'
+          VITE_DRIVER_NAVIGATION_PREVIEW: 'true'
+          VITE_DRIVER_NAVIGATION_DEMO: 'false'
+          VITE_MAP_ENGINE: 'google'
+          VITE_SERVER_SIDE_RIDE_PRICING: 'true'
+          VITE_SERVER_SIDE_RIDE_STATE: 'true'
+          VITE_UNIFIED_MEMBERSHIP_CHECKOUT: 'true'
+          VITE_DIRECTED_RIDE_OFFERS: 'true'
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.ANDROID_GOOGLE_MAPS_API_KEY }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
+        run: |
+          test -n "$VITE_GOOGLE_MAPS_API_KEY" && test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_ANON_KEY"
+          npm run build
+          test -f dist/index.html
+          test ! -f dist/navigation-qa.html
+          node --test tests/driverNavigationPreview.test.mjs tests/rideExperienceRegression.test.mjs tests/ride-bcv.test.mjs
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Decode release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 no está configurado"; exit 1; }
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -cd 'A-Za-z0-9+/=' | base64 -d > android/app/release-key.jks
+          magic=$(head -c 2 android/app/release-key.jks | xxd -p)
+          if [ "$magic" != "feed" ] && [ "$magic" != "3082" ]; then
+            echo "::error::Keystore inválido (magic=0x$magic)"
+            exit 1
+          fi
+
+      - name: Build signed AAB and APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: Verify signature, package, version and navigation bundle
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          export LC_ALL=C
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$AAB" && test -s "$APK"
+          jarsigner -verify "$AAB" > /tmp/higo-aab-verification.txt
+          grep -F "jar verified." /tmp/higo-aab-verification.txt
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$SIGNER" verify --print-certs "$APK" > /tmp/higo-apk-signature.txt
+          echo "APK signature verified"
+          keytool -printcert -rfc -jarfile "$AAB" > /tmp/higo-aab-cert.pem
+          AAB_CERT=$(openssl x509 -in /tmp/higo-aab-cert.pem -outform DER | sha256sum | cut -d' ' -f1)
+          keytool -exportcert -keystore android/app/release-key.jks -alias "${ANDROID_KEY_ALIAS:-higo-key}" -storepass:env ANDROID_KEYSTORE_PASSWORD > /tmp/higo-original-release-cert.der
+          RELEASE_CERT=$(sha256sum /tmp/higo-original-release-cert.der | cut -d' ' -f1)
+          test "$AAB_CERT" = "$RELEASE_CERT" || { echo "::error::AAB certificate does not match release key"; exit 1; }
+          echo "AAB uses the configured Higo release signing certificate"
+          "$(dirname "$SIGNER")/aapt" dump badging "$APK" > /tmp/higo-apk-badging.txt
+          grep '^package:' /tmp/higo-apk-badging.txt | grep -F "name='com.higoapp.ve'" | grep -F "versionCode='68'" | grep -F "versionName='1.5.36'"
+          grep -F "targetSdkVersion:'36'" /tmp/higo-apk-badging.txt
+          echo "Package and version verified"
+          python3 - "$AAB" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names = z.namelist()
+              assert 'base/manifest/AndroidManifest.xml' in names
+              assert 'base/assets/public/index.html' in names
+              assert not any(n.endswith('/navigation-qa.html') for n in names)
+              js = b'\n'.join(z.read(n) for n in names if n.startswith('base/assets/public/') and n.endswith('.js'))
+              for value in ('Has llegado a tu destino', 'Has llegado al punto de recogida', 'Sigue la ruta marcada', 'Ruta no disponible', 'foreground GPS refresh', 'Tasa BCV no disponible', 'Tasa BCV · 1 USD = Bs.'):
+                  assert value.encode() in js, value
+              assert z.testzip() is None
+          print('AAB firmado: bundle web de navegación, equivalentes BCV y revisión de integridad correctos.')
+          PY
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f android/app/release-key.jks
+
+      - name: Prepare release artifacts
+        run: |
+          cp android/app/build/outputs/bundle/release/app-release.aab higo-1.5.36-68-release.aab
+          cp android/app/build/outputs/apk/release/app-release.apk higo-1.5.36-68-release.apk
+          sha256sum higo-1.5.36-68-release.aab > SHA256SUMS.txt
+          sha256sum higo-1.5.36-68-release.apk > SHA256SUMS-APK.txt
+          ls -lh higo-1.5.36-68-release.aab higo-1.5.36-68-release.apk SHA256SUMS.txt
+
+      - name: Upload Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: higo-1.5.36-68-aab
+          path: |
+            higo-1.5.36-68-release.aab
+            SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Upload device APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: higo-1.5.36-68-apk
+          path: |
+            higo-1.5.36-68-release.apk
+            SHA256SUMS-APK.txt
+          retention-days: 30
