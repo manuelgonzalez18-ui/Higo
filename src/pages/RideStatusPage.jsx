@@ -738,7 +738,7 @@ const RideStatusPage = () => {
 
                         {!ride.payment_confirmed_by_user ? (
                             <div className="space-y-2">
-                                <p className="text-xs text-gray-400 text-center mb-2">¿Cómo pagaste al conductor?</p>
+                                <p className="text-xs text-gray-400 text-center mb-2">¿Cómo vas a pagar al conductor?</p>
                                 <div className="grid grid-cols-3 gap-2">
                                     <button onClick={() => confirmPayment('pago_movil')} className="py-3 bg-blue-600 hover:bg-blue-700 rounded-xl text-white text-xs font-bold active:scale-95 transition-all">
                                         <span className="material-symbols-outlined block text-lg mb-1">qr_code_2</span>
