@@ -121,12 +121,11 @@ jobs:
           chmod +x gradlew
           ./gradlew bundleRelease assembleRelease --no-daemon
 
-      - name: Cleanup keystore
-        if: always()
-        run: rm -f android/app/release-key.jks
-
       - name: Verify signature, package, version and navigation bundle
         shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           set -euo pipefail
           export LC_ALL=C
@@ -140,13 +139,10 @@ jobs:
           echo "APK signature verified"
           keytool -printcert -rfc -jarfile "$AAB" > /tmp/higo-aab-cert.pem
           AAB_CERT=$(openssl x509 -in /tmp/higo-aab-cert.pem -outform DER | sha256sum | cut -d' ' -f1)
-          APK_CERT=$(sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]+).*$/\1/p' /tmp/higo-apk-signature.txt | head -1 | tr 'A-F' 'a-f')
-          if [ -z "$APK_CERT" ]; then
-            echo "::error::Could not extract APK signing certificate digest"
-            exit 1
-          fi
-          test "$AAB_CERT" = "$APK_CERT" || { echo "::error::AAB and APK signing certificates differ"; exit 1; }
-          echo "AAB and APK use the same signing certificate"
+          keytool -exportcert -keystore android/app/release-key.jks -alias "${ANDROID_KEY_ALIAS:-higo-key}" -storepass:env ANDROID_KEYSTORE_PASSWORD > /tmp/higo-original-release-cert.der
+          RELEASE_CERT=$(sha256sum /tmp/higo-original-release-cert.der | cut -d' ' -f1)
+          test "$AAB_CERT" = "$RELEASE_CERT" || { echo "::error::AAB certificate does not match release key"; exit 1; }
+          echo "AAB uses the configured Higo release signing certificate"
           "$(dirname "$SIGNER")/aapt" dump badging "$APK" > /tmp/higo-apk-badging.txt
           grep '^package:' /tmp/higo-apk-badging.txt | grep -F "name='com.higoapp.ve'" | grep -F "versionCode='68'" | grep -F "versionName='1.5.36'"
           grep -F "targetSdkVersion:'36'" /tmp/higo-apk-badging.txt
@@ -164,6 +160,10 @@ jobs:
               assert z.testzip() is None
           print('AAB firmado: bundle web de navegación, equivalentes BCV y revisión de integridad correctos.')
           PY
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f android/app/release-key.jks
 
       - name: Prepare release artifacts
         run: |
