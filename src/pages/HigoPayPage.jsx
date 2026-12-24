@@ -9,6 +9,9 @@ import { listDriverCheckoutPlans } from '../services/membershipApi';
 import { apiUrl } from '../utils/apiUrl';
 import { normalizeBanescoReference, normalizeTransferReference } from '../utils/paymentReference';
 import { useDriverMembership } from '../hooks/useDriverMembership';
+import { loadReadSections, readWithDeadline, unwrapRead } from '../utils/readWithDeadline.mjs';
+
+const initialSections = () => ({ plans: 'loading', rate: 'loading', rides: 'loading', reports: 'loading' });
 
 const RECEIVER = Object.freeze({
     bank: 'BANESCO',
@@ -90,6 +93,7 @@ const ResultBanner = ({ result }) => {
 export default function HigoPayPage() {
     const navigate = useNavigate();
     const fileInputRef = useRef(null);
+    const reportReadVersion = useRef(0);
 
     const [user, setUser] = useState(null);
     const [profile, setProfile] = useState(null);
@@ -99,6 +103,9 @@ export default function HigoPayPage() {
     const [rides, setRides] = useState([]);
     const [reports, setReports] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
+    const [loadAttempt, setLoadAttempt] = useState(0);
+    const [sectionStatus, setSectionStatus] = useState(initialSections);
 
     const [paymentType, setPaymentType] = useState('pm_banesco');
     const [bank, setBank] = useState('0134');
@@ -113,7 +120,7 @@ export default function HigoPayPage() {
     const [submitting, setSubmitting] = useState(false);
     const [result, setResult] = useState(null);
 
-    const { expiresAt, daysLeft, severity, refresh: refreshMembership } = useDriverMembership(user?.id);
+    const { expiresAt, daysLeft, severity, loading: membershipLoading, error: membershipError, refresh: refreshMembership } = useDriverMembership(user?.id);
 
     const selectedPlan = useMemo(
         () => plans.find((plan) => String(plan.id || plan.code) === selectedPlanId) || plans[0] || null,
@@ -136,99 +143,153 @@ export default function HigoPayPage() {
 
     const refreshReports = async (driverId = user?.id) => {
         if (!driverId) return;
-        const { data } = await supabase
-            .from('payment_reports')
-            .select('id, payment_type, bank_origin, reference_last6, amount_reported, amount_real, trn_date, status, error_message, receipt_url, created_at, membership_plan_code')
-            .eq('driver_id', driverId)
-            .order('created_at', { ascending: false })
-            .limit(10);
-        setReports(data || []);
+        const version = ++reportReadVersion.current;
+        try {
+            const data = unwrapRead(await readWithDeadline(signal => supabase
+                .from('payment_reports')
+                .select('id, payment_type, bank_origin, reference_last6, amount_reported, amount_real, trn_date, status, error_message, receipt_url, created_at, membership_plan_code')
+                .eq('driver_id', driverId)
+                .order('created_at', { ascending: false })
+                .limit(10)
+                .abortSignal(signal)));
+            if (version !== reportReadVersion.current) return;
+            setReports(data || []);
+            setSectionStatus(previous => ({ ...previous, reports: 'ready' }));
+        } catch {
+            if (version === reportReadVersion.current) setSectionStatus(previous => ({ ...previous, reports: 'error' }));
+        }
     };
 
     const refreshProfile = async (driverId = user?.id) => {
         if (!driverId) return;
-        const { data } = await supabase
-            .from('profiles')
-            .select('id, full_name, email, role, vehicle_type, vehicle_model, subscription_status, last_payment_date, avatar_url, referral_code, referral_credit_balance')
-            .eq('id', driverId)
-            .single();
-        if (data) setProfile(data);
+        try {
+            const data = unwrapRead(await readWithDeadline(signal => supabase
+                .from('profiles')
+                .select('id, full_name, email, role, vehicle_type, vehicle_model, subscription_status, last_payment_date, avatar_url, referral_code, referral_credit_balance')
+                .eq('id', driverId)
+                .single()
+                .abortSignal(signal)));
+            if (data) setProfile(data);
+        } catch { /* retain the last confirmed profile after a failed read */ }
     };
 
+    // Profile and session are required before showing payment controls. The
+    // rate, catalog and historical data load independently after authorization.
     useEffect(() => {
         let cancelled = false;
         const load = async () => {
             try {
-                const { data: { user: currentUser } } = await supabase.auth.getUser();
+                const authResult = await readWithDeadline(() => supabase.auth.getUser());
+                if (cancelled) return;
+                if (authResult.error && authResult.error.name !== 'AuthSessionMissingError') throw authResult.error;
+                const currentUser = authResult.data?.user;
                 if (!currentUser) {
                     navigate('/auth');
                     return;
                 }
 
-                const { data: currentProfile } = await supabase
+                const currentProfile = unwrapRead(await readWithDeadline(signal => supabase
                     .from('profiles')
                     .select('id, full_name, email, role, vehicle_type, vehicle_model, subscription_status, last_payment_date, avatar_url, referral_code, referral_credit_balance')
                     .eq('id', currentUser.id)
-                    .single();
-                if (!currentProfile || currentProfile.role !== 'driver') {
+                    .single()
+                    .abortSignal(signal)));
+                if (cancelled) return;
+                if (!currentProfile) throw new Error('PROFILE_UNAVAILABLE');
+                if (currentProfile.role !== 'driver') {
                     navigate('/');
                     return;
                 }
 
-                let checkoutPlans = [];
-                try {
-                    checkoutPlans = await listDriverCheckoutPlans();
-                } catch (error) {
-                    console.warn('[HigoPay] unified checkout unavailable; using legacy fallback:', error?.message || error);
-                }
+                setUser(currentUser);
+                setProfile(currentProfile);
+                setLoading(false);
 
-                if (!checkoutPlans?.length) {
+                const readPlans = async () => {
+                    let checkoutPlans = [];
+                    try {
+                        checkoutPlans = await readWithDeadline(signal => listDriverCheckoutPlans({ signal }), 6000);
+                    } catch {
+                        console.warn('[HigoPay] checkout unavailable; trying legacy catalog');
+                    }
+                    if (checkoutPlans?.length) return checkoutPlans;
                     const vehicleType = ['moto', 'standard', 'van'].includes(currentProfile.vehicle_type)
                         ? currentProfile.vehicle_type
                         : 'standard';
-                    const { data: legacyRow } = await supabase
+                    const legacyRow = unwrapRead(await readWithDeadline(signal => supabase
                         .from('membership_plans')
                         .select('plan, period, amount_usd, amount_bs, display_name')
                         .eq('plan', vehicleType)
-                        .maybeSingle();
+                        .maybeSingle()
+                        .abortSignal(signal), 6000));
                     const normalized = normalizeLegacyPlan(legacyRow, vehicleType);
-                    checkoutPlans = normalized ? [normalized] : [];
-                }
+                    return normalized ? [normalized] : [];
+                };
 
-                const [officialRate, ridesResult, reportsResult] = await Promise.all([
-                    getOfficialBcvRate(),
-                    supabase
+                const initialReportVersion = ++reportReadVersion.current;
+                await loadReadSections({
+                    plans: readPlans,
+                    rate: async () => {
+                        const quote = await getOfficialBcvRate();
+                        if (!quote || quote.stale || !Number.isFinite(Number(quote.rate)) || Number(quote.rate) <= 0) {
+                            throw new Error('BCV_UNAVAILABLE');
+                        }
+                        return quote;
+                    },
+                    rides: async signal => unwrapRead(await supabase
                         .from('rides')
                         .select('id, price, status, created_at')
                         .eq('driver_id', currentUser.id)
                         .eq('status', 'completed')
                         .gte('created_at', new Date(Date.now() - 30 * 86400e3).toISOString())
                         .order('created_at', { ascending: false })
-                        .limit(200),
-                    supabase
+                        .limit(200)
+                        .abortSignal(signal)),
+                    reports: async signal => unwrapRead(await supabase
                         .from('payment_reports')
                         .select('id, payment_type, bank_origin, reference_last6, amount_reported, amount_real, trn_date, status, error_message, receipt_url, created_at, membership_plan_code')
                         .eq('driver_id', currentUser.id)
                         .order('created_at', { ascending: false })
-                        .limit(10),
-                ]);
-
-                if (cancelled) return;
-                setUser(currentUser);
-                setProfile(currentProfile);
-                setPlans(checkoutPlans || []);
-                const preferred = checkoutPlans?.find((plan) => plan.period === 'monthly') || checkoutPlans?.[0];
-                setSelectedPlanId(preferred ? String(preferred.id || preferred.code) : '');
-                setBcv(officialRate);
-                setRides(ridesResult.data || []);
-                setReports(reportsResult.data || []);
+                        .limit(10)
+                        .abortSignal(signal)),
+                }, (name, outcome) => {
+                    if (cancelled || (name === 'reports' && initialReportVersion !== reportReadVersion.current)) return;
+                    setSectionStatus(previous => ({ ...previous, [name]: outcome.status }));
+                    if (outcome.status !== 'ready') return;
+                    if (name === 'plans') {
+                        const available = outcome.data || [];
+                        setPlans(available);
+                        const preferred = available.find(plan => plan.period === 'monthly') || available[0];
+                        setSelectedPlanId(previous => available.some(plan => String(plan.id || plan.code) === previous)
+                            ? previous : preferred ? String(preferred.id || preferred.code) : '');
+                    } else if (name === 'rate') setBcv(outcome.data);
+                    else if (name === 'rides') setRides(outcome.data || []);
+                    else if (name === 'reports') setReports(outcome.data || []);
+                }, { plans: 14000 });
+            } catch {
+                if (!cancelled) setLoadError(true);
             } finally {
                 if (!cancelled) setLoading(false);
             }
         };
         load();
         return () => { cancelled = true; };
-    }, [navigate]);
+    }, [navigate, loadAttempt]);
+
+    const retryLoad = () => {
+        if (submitting) return;
+        setLoadError(false);
+        setLoading(true);
+        setSectionStatus(initialSections());
+        reportReadVersion.current++;
+        setPlans([]);
+        setBcv(null);
+        setAmount('');
+        setRides([]);
+        setReports([]);
+        setLoadAttempt(previous => previous + 1);
+        if (membershipError && user?.id) void refreshMembership();
+    };
 
     useEffect(() => {
         if (expectedBs) setAmount(Number(expectedBs).toFixed(2));
@@ -441,7 +502,7 @@ export default function HigoPayPage() {
 
     const onSubmit = async (event) => {
         event.preventDefault();
-        if (submitting) return;
+        if (submitting || !selectedPlan || !user || sectionStatus.plans !== 'ready') return;
         setSubmitting(true);
         setResult(null);
         try {
@@ -475,9 +536,22 @@ export default function HigoPayPage() {
     };
 
     if (loading) {
-        return <div className="min-h-screen flex items-center justify-center bg-[#0F1014] text-white">Cargando Higo Pay…</div>;
+        return <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0F1014] text-white px-6">
+            <p>Cargando Higo Pay…</p>
+            <button type="button" onClick={() => navigate('/driver')} className="text-sm text-cyan-300">Volver al panel</button>
+        </div>;
     }
 
+    if (loadError || !user || !profile) {
+        return <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0F1014] text-white px-6 text-center">
+            <p className="text-lg font-bold">No pudimos cargar Higo Pay</p>
+            <p className="text-sm text-gray-400">Comprueba tu conexión y vuelve a intentar.</p>
+            <button type="button" onClick={retryLoad} className="px-6 py-3 rounded-xl bg-blue-600 font-bold">Reintentar</button>
+            <button type="button" onClick={() => navigate('/driver')} className="text-sm text-cyan-300">Volver al panel</button>
+        </div>;
+    }
+
+    const sectionError = membershipError || Object.values(sectionStatus).includes('error');
     return (
         <div className="min-h-screen bg-[#0F1014] text-white pb-20">
             <header className="sticky top-0 z-20 bg-[#0F1014]/95 backdrop-blur-md border-b border-white/5">
@@ -494,6 +568,10 @@ export default function HigoPayPage() {
             </header>
 
             <main className="max-w-2xl mx-auto px-4 pt-6 space-y-5">
+                {sectionError && <div role="status" className="rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200 flex items-center justify-between gap-3">
+                    <span>Algunos datos no están disponibles temporalmente.</span>
+                    <button type="button" disabled={submitting} onClick={retryLoad} className="font-bold text-cyan-300 shrink-0 disabled:opacity-50">Reintentar</button>
+                </div>}
                 <section className="bg-gradient-to-br from-cyan-600/15 to-blue-600/15 border border-cyan-500/30 rounded-3xl p-5">
                     <div className="flex items-center gap-4">
                         {profile?.avatar_url
@@ -503,11 +581,13 @@ export default function HigoPayPage() {
                             <p className="font-bold text-lg truncate">{profile?.full_name || 'Higo Driver'}</p>
                             <p className="text-xs text-gray-400">{profile?.vehicle_type || 'standard'}</p>
                         </div>
-                        <MembershipBadge active={membershipActive} severity={severity} daysLeft={daysLeft} />
+                        {membershipLoading || membershipError
+                            ? <span className="text-xs text-gray-400">{membershipLoading ? 'Consultando…' : 'Sin verificar'}</span>
+                            : <MembershipBadge active={membershipActive} severity={severity} daysLeft={daysLeft} />}
                     </div>
                     <p className="text-xs text-gray-400 mt-3">
-                        {expiresAt
-                            ? `${membershipActive ? 'Membresía vigente hasta' : 'La membresía venció el'} ${expiresAt.toLocaleDateString('es-VE')}`
+                        {membershipLoading ? 'Consultando vigencia de membresía…' : membershipError ? 'Vigencia no disponible temporalmente.'
+                            : expiresAt ? `${membershipActive ? 'Membresía vigente hasta' : 'La membresía venció el'} ${expiresAt.toLocaleDateString('es-VE')}`
                             : 'Todavía no hay una membresía registrada.'}
                     </p>
                 </section>
@@ -515,11 +595,11 @@ export default function HigoPayPage() {
                 <section className="grid grid-cols-2 gap-3">
                     <div className="bg-[#1A1F2E] rounded-2xl p-4">
                         <p className="text-[10px] uppercase tracking-wider text-gray-500">Ganancias 30 días</p>
-                        <p className="text-2xl font-black text-emerald-400 mt-1">{fmtUsd(monthlyEarnings)}</p>
+                        <p className="text-2xl font-black text-emerald-400 mt-1">{sectionStatus.rides === 'ready' ? fmtUsd(monthlyEarnings) : '—'}</p>
                     </div>
                     <div className="bg-[#1A1F2E] rounded-2xl p-4">
                         <p className="text-[10px] uppercase tracking-wider text-gray-500">Viajes completados</p>
-                        <p className="text-2xl font-black mt-1">{rides.length}</p>
+                        <p className="text-2xl font-black mt-1">{sectionStatus.rides === 'ready' ? rides.length : '—'}</p>
                     </div>
                 </section>
 
@@ -531,6 +611,7 @@ export default function HigoPayPage() {
                         </div>
                         {bcv?.rate && <span className="text-[10px] text-cyan-300 font-mono">BCV {Number(bcv.rate).toFixed(2)}</span>}
                     </div>
+                    {sectionStatus.rate !== 'ready' && <p role="status" className="text-xs text-amber-200 mb-3">{sectionStatus.rate === 'loading' ? 'Consultando tasa BCV…' : 'Tasa BCV no disponible. Reintenta para confirmar el monto antes de realizar un pago nuevo.'}</p>}
                     <div className="grid sm:grid-cols-2 gap-3">
                         {plans.map((plan) => {
                             const key = String(plan.id || plan.code);
@@ -553,7 +634,7 @@ export default function HigoPayPage() {
                                 </button>
                             );
                         })}
-                        {!plans.length && <p className="text-sm text-red-300 sm:col-span-2">No hay planes disponibles para este vehículo. Contactá soporte.</p>}
+                        {!plans.length && <p className="text-sm text-gray-400 sm:col-span-2">{sectionStatus.plans === 'loading' ? 'Cargando planes…' : sectionStatus.plans === 'error' ? 'No pudimos consultar los planes. Reintenta.' : 'No hay planes disponibles para este vehículo. Contactá soporte.'}</p>}
                     </div>
                 </section>
 
@@ -628,7 +709,7 @@ export default function HigoPayPage() {
                     {receiptPreview && <img src={receiptPreview} alt="Comprobante" className="max-h-56 rounded-2xl object-contain bg-black/20 w-full" />}
 
                     <ResultBanner result={result} />
-                    <button disabled={submitting || !selectedPlan} className="w-full py-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 font-black disabled:opacity-50">{submitting ? 'Procesando…' : isPagoMovil ? 'Validar y activar membresía' : 'Enviar para revisión'}</button>
+                    <button disabled={submitting || !selectedPlan || sectionStatus.plans !== 'ready'} className="w-full py-3.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 font-black disabled:opacity-50">{submitting ? 'Procesando…' : isPagoMovil ? 'Validar y activar membresía' : 'Enviar para revisión'}</button>
                 </form>
 
                 <section className="bg-[#1A1F2E] rounded-3xl p-5">
@@ -640,7 +721,7 @@ export default function HigoPayPage() {
                                 <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${report.status === 'validated' ? 'bg-emerald-500/15 text-emerald-300' : report.status === 'pending' ? 'bg-amber-500/15 text-amber-300' : 'bg-red-500/15 text-red-300'}`}>{report.status}</span>
                             </div>
                         ))}
-                        {!reports.length && <p className="text-sm text-gray-500 text-center py-6">No hay pagos registrados.</p>}
+                        {!reports.length && <p className="text-sm text-gray-500 text-center py-6">{sectionStatus.reports === 'loading' ? 'Cargando historial…' : sectionStatus.reports === 'error' ? 'Historial no disponible temporalmente.' : 'No hay pagos registrados.'}</p>}
                     </div>
                 </section>
             </main>
