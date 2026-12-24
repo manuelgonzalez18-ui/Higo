@@ -8,8 +8,8 @@ android {
         minSdkVersion 24
         targetSdkVersion 36
         // Higo 1.5.36: navigation improvements and GPS-confirmed arrival; preserve 1.5.35 fixes.
-        versionCode 69
-        versionName "1.5.37"
+        versionCode 70
+        versionName "1.5.38"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'

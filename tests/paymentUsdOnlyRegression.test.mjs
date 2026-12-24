@@ -16,8 +16,8 @@ test('Pago Móvil keeps the trip fare in USD and defers the Bs equivalent', asyn
     assert.doesNotMatch(modal, /Calculando tasa BCV/);
 });
 
-test('release is Higo 1.5.37 build 69', async () => {
+test('release is Higo 1.5.38 build 70', async () => {
     const gradle = await read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 69/);
-    assert.match(gradle, /versionName "1\.5\.37"/);
+    assert.match(gradle, /versionCode 70/);
+    assert.match(gradle, /versionName "1\.5\.38"/);
 });
