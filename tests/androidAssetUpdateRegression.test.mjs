@@ -20,7 +20,7 @@ test('Android release uses content-hashed entry and assets without changing norm
     assert.ok(vite.includes("const androidRelease = booleanFlag(env.VITE_ANDROID_RELEASE) === 'true'"));
     assert.ok(vite.includes("entryFileNames: androidRelease ? 'assets/[name]-[hash].js' : 'assets/[name].js'"));
     assert.ok(vite.includes("if (androidRelease) return 'assets/[name]-[hash][extname]'"));
-    const workflow = read('.github/workflows/build-higo-1.5.37-aab.yml');
+    const workflow = read('.github/workflows/build-higo-1.5.38-aab.yml');
     assert.ok(workflow.includes("VITE_ANDROID_RELEASE: 'true'"));
     assert.ok(workflow.includes("VITE_DRIVER_NAVIGATION_PREVIEW: 'true'"));
     assert.ok(workflow.includes("VITE_MAP_ENGINE: 'google'"));

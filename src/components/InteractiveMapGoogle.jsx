@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { APIProvider, Map, AdvancedMarker, Pin, useMap, useMapsLibrary, MapControl, ControlPosition } from '@vis.gl/react-google-maps';
 import { supabase } from '../services/supabase';
+import { FEATURES } from '../config/features';
 
 // Import Realistic Icons
 import { MotoIcon, StandardIcon, VanIcon, PassengerPin, DestinationPin } from '../assets/markers';
@@ -22,10 +23,17 @@ const isValidCoordinate = (coord) => {
 
 // New north-facing assets follow the GPS bearing; legacy motorcycle artwork
 // is a side profile and remains upright to avoid looking fallen.
-const VehicleIconWithHeading = ({ heading, type, isLarge, navigationStyle = false }) => {
-    const smoothHeading = useSmoothHeading(heading);
-    const rotation = resolveVehicleMarkerRotation({ heading: smoothHeading, type, navigationPreview: navigationStyle });
-    const navigationMarker = navigationStyle ? getNavigationVehicleMarker(type) : null;
+const VehicleIconWithHeading = ({
+    heading, type, isLarge, navigationStyle = false, passengerMarker = false, mapHeading = 0,
+}) => {
+    // Reuse the overhead artwork in passenger maps without enabling driver-only
+    // navigation, camera or GPS recovery behavior. Passenger markers are screen
+    // icons, so compensate their compass bearing for manual map rotation.
+    const useNewMarker = navigationStyle || passengerMarker;
+    const screenHeading = passengerMarker ? navigationMarkerHeading(heading, mapHeading, null) : heading;
+    const smoothHeading = useSmoothHeading(screenHeading);
+    const rotation = resolveVehicleMarkerRotation({ heading: smoothHeading, type, navigationPreview: useNewMarker });
+    const navigationMarker = useNewMarker ? getNavigationVehicleMarker(type) : null;
 
     return (
         <div
@@ -667,6 +675,8 @@ const MapContent = ({
                     <VehicleIconWithHeading
                         heading={driver.heading}
                         type={driver.type}
+                        passengerMarker={FEATURES.driverNavigationPreview}
+                        mapHeading={mapHeading}
                     />
                 </AnimatedVehicleMarker>
             ))}
@@ -685,6 +695,8 @@ const MapContent = ({
                         <VehicleIconWithHeading
                             heading={assignedDriver.heading}
                             type={assignedDriver.type || 'standard'}
+                            passengerMarker={FEATURES.driverNavigationPreview}
+                            mapHeading={mapHeading}
                             isLarge
                         />
                     </div>

@@ -55,8 +55,8 @@ test('status endpoint is retry-safe and targets the Android package', async () =
     assert.match(endpoint, /LOCK_EX/);
 });
 
-test('Android release is Higo 1.5.37 build 69', async () => {
+test('Android release is Higo 1.5.38 build 70', async () => {
     const gradle = await read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 69/);
-    assert.match(gradle, /versionName "1\.5\.37"/);
+    assert.match(gradle, /versionCode 70/);
+    assert.match(gradle, /versionName "1\.5\.38"/);
 });

@@ -50,8 +50,8 @@ test('Android uses high-priority data-only paths for fresh ride and chat alerts'
     assert.match(chatPush, /'priority' => 'HIGH'/);
 });
 
-test('release is Higo 1.5.37 build 69', async () => {
+test('release is Higo 1.5.38 build 70', async () => {
     const gradle = await read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 69/);
-    assert.match(gradle, /versionName "1\.5\.37"/);
+    assert.match(gradle, /versionCode 70/);
+    assert.match(gradle, /versionName "1\.5\.38"/);
 });
