@@ -250,6 +250,7 @@ const DriverDashboard = () => {
     // Ignore instructions from the previous leg until the map returns the current route.
     const displayedNavInfo = navigationPreview && (
         navInfo?.navigationRideId !== activeRide?.id || navInfo?.navigationStep !== navStep
+        || navInfo?.routeSession !== `${activeRide?.id}:${navStep}:${navigationTarget?.lat}:${navigationTarget?.lng}`
     ) ? null : navInfo;
     const routeDataHandler = useCallback((data) => setNavInfo(data), [setNavInfo]);
 
