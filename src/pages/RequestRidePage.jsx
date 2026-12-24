@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import LocationInput from '../components/LocationInput';
 import InteractiveMap from '../components/InteractiveMap';
 import { supabase } from '../services/supabase';
+import { readSessionProfile } from '../utils/sessionProfile.mjs';
 import { quoteRide } from '../services/rideApi';
 import { useGeolocation } from '../hooks/useGeolocation';
 
@@ -19,7 +20,7 @@ import { TERMS_URL, PRIVACY_URL } from '../constants/legalUrls';
 const SHOP_ENABLED = import.meta.env.VITE_SHOP_ENABLED !== 'false';
 
 
-const RequestRidePage = () => {
+const RequestRidePage = ({ currentUser = null }) => {
     const navigate = useNavigate();
     const { location: userLocation } = useGeolocation();
     // Sube la burbuja de soporte por encima del bloque de tarjetas de servicio.
@@ -318,45 +319,28 @@ const RequestRidePage = () => {
         });
     };
 
-    const [currentUser, setCurrentUser] = useState(null);
-
-    useEffect(() => {
-        const checkUser = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            setCurrentUser(user);
-        };
-        checkUser();
-    }, []);
-
-    // Start Auth Check on Profile Click
+    // Normally the root has already selected the correct role. Recheck if
+    // an account was promoted while the passenger screen was open.
     const handleProfileClick = async () => {
-        // Invitado: no consultamos la red — navegamos directo a /auth.
-        // (Antes esperábamos supabase.auth.getUser(); si esa llamada se
-        // colgaba o fallaba en el WebView, sin try/catch el tap "Iniciar
-        // Sesión" no hacía nada.)
         if (!currentUser) {
             navigate('/auth');
             return;
         }
         try {
-            const { data: { user } } = await supabase.auth.getUser();
+            const { user, profile } = await readSessionProfile(supabase);
             if (!user) {
                 navigate('/auth');
                 return;
             }
-            const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
-            if (profile?.role === 'driver') {
-                navigate('/driver');
+            if (profile.role === 'driver') {
+                navigate('/driver', { replace: true });
             } else if (window.confirm("¿Deseas cerrar sesión?")) {
                 await supabase.auth.signOut();
-                setCurrentUser(null);
                 navigate('/auth');
             }
-        } catch (err) {
-            // Ante cualquier error de red, no dejamos el tap muerto:
-            // mandamos al login, que es la acción segura.
-            console.error('[RequestRidePage] handleProfileClick error:', err);
-            navigate('/auth');
+        } catch {
+            // A network or role lookup error is not a reason to log out.
+            toast.error('No pudimos verificar tu perfil. Intenta de nuevo.');
         }
     };
 

@@ -131,20 +131,21 @@ const AuthPage = () => {
                 // A partir de acá el usuario YA está autenticado. Ninguna
                 // llamada secundaria debe abortar el login: si falla el fetch
                 // de rol, el update de sesión o el referral por un blip de
-                // red, degradamos con defaults y seguimos (antes, un solo
+                // red, dejamos que el inicio verifique el rol sin asumir pasajero (antes, un solo
                 // "Failed to fetch" en esta cadena tumbaba TODO el login).
-                let role = 'passenger';
+                let role = null;
                 try {
-                    const { data: profile } = await withNetworkRetry(() =>
+                    const { data: profile, error: roleError } = await withNetworkRetry(() =>
                         supabase
                             .from('profiles')
                             .select('role')
                             .eq('id', user.id)
                             .single(),
                     );
+                    if (roleError) throw roleError;
                     if (profile?.role) role = profile.role;
                 } catch (roleErr) {
-                    console.warn('[AuthPage] No se pudo leer el rol; se usa passenger por defecto:', roleErr);
+                    console.warn('[AuthPage] No se pudo leer el rol; el inicio lo verificará:', roleErr);
                 }
 
                 try {
@@ -185,7 +186,7 @@ const AuthPage = () => {
                 if (role === 'driver') {
                     navigate('/driver');
                 } else {
-                    navigate('/'); // Default to passenger
+                    navigate('/', { replace: true }); // RootHome verifies the current role
                 }
             } else {
                 // Register

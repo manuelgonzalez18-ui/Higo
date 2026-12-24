@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { supabase, getUserProfile } from '../services/supabase';
+import { supabase } from '../services/supabase';
+import { readSessionProfile } from '../utils/sessionProfile.mjs';
 import { acceptRide as acceptRideRequest, areDirectedRideOffersEnabled, listDirectedRideOffers } from '../services/rideApi';
 import { FEATURES } from '../config/features';
 import { useNavigate } from 'react-router-dom';
@@ -38,6 +39,9 @@ const DriverDashboard = () => {
     const [requests, setRequests] = useState([]);
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [profileLoadError, setProfileLoadError] = useState(false);
+    const [profileLoadAttempt, setProfileLoadAttempt] = useState(0);
+    const [qrControlContainer, setQrControlContainer] = useState(null);
     const [subscriptionStatus, setSubscriptionStatus] = useState('DISCONNECTED');
     const membershipNotifiedRef = useRef(false);
     const announcedRequestKeysRef = useRef(new Set());
@@ -288,27 +292,45 @@ const DriverDashboard = () => {
         speak(prompt.text);
     }, [navigationPreview, activeRide?.id, navStep, voiceEnabled, showPaymentQR, arrivalTime, displayedNavInfo, currentLoc, navigationTarget?.lat, navigationTarget?.lng, speak]);
 
-    // Initial User Authentication and session checks
-    const checkUser = async () => {
-        const userProfile = await getUserProfile();
-        if (!userProfile || userProfile.role !== 'driver') {
-            toast.error("Acceso denegado: Solo conductores.");
-            navigate('/');
-            return;
-        }
+    // A temporary lookup failure is not evidence that this is a passenger.
+    // Keep the existing server profile/unique-session check on direct access.
+    useEffect(() => {
+        let cancelled = false;
+        const checkUser = async () => {
+            try {
+                const { user, profile: userProfile } = await readSessionProfile(supabase, { verified: true, fields: '*' });
+                if (cancelled) return;
+                if (!user) {
+                    navigate('/auth', { replace: true });
+                    return;
+                }
+                if (userProfile.role !== 'driver') {
+                    toast.error("Acceso denegado: Solo conductores.");
+                    navigate('/', { replace: true });
+                    return;
+                }
 
-        const localSessionId = localStorage.getItem('session_id');
-        if (userProfile.current_session_id && localSessionId !== userProfile.current_session_id) {
-            toast.warning("⚠️ Se ha iniciado sesión en otro dispositivo. Cerrando sesión...");
-            await supabase.auth.signOut();
-            navigate('/auth');
-            return;
-        }
+                const localSessionId = localStorage.getItem('session_id');
+                if (userProfile.current_session_id && localSessionId !== userProfile.current_session_id) {
+                    toast.warning("⚠️ Se ha iniciado sesión en otro dispositivo. Cerrando sesión...");
+                    await supabase.auth.signOut();
+                    if (!cancelled) navigate('/auth', { replace: true });
+                    return;
+                }
 
-        setProfile(userProfile);
-        setIsOnline(userProfile.status === 'online');
-        setLoading(false);
-    };
+                setProfile(userProfile);
+                setIsOnline(userProfile.status === 'online');
+                setLoading(false);
+            } catch {
+                if (!cancelled) {
+                    setProfileLoadError(true);
+                    setLoading(false);
+                }
+            }
+        };
+        void checkUser();
+        return () => { cancelled = true; };
+    }, [navigate, profileLoadAttempt]);
 
     // Notification Action listener on startup (Native platform only)
     useEffect(() => {
@@ -366,7 +388,6 @@ const DriverDashboard = () => {
         };
 
         registerListener();
-        checkUser();
 
         return () => {
             if (listenerHandle) listenerHandle.remove();
@@ -658,6 +679,15 @@ const DriverDashboard = () => {
         navigate('/');
     };
 
+    if (profileLoadError) {
+        return (
+            <div className="min-h-screen bg-[#020617] text-white flex flex-col items-center justify-center gap-4 px-6 text-center">
+                <p className="text-lg font-bold">No pudimos cargar tu perfil de conductor</p>
+                <p className="text-sm text-slate-400">Comprueba tu conexión y vuelve a intentar.</p>
+                <button type="button" onClick={() => { setProfileLoadError(false); setLoading(true); setProfileLoadAttempt(value => value + 1); }} className="px-6 py-3 rounded-xl bg-blue-600 font-bold">Reintentar</button>
+            </div>
+        );
+    }
     if (loading) {
         return (
             <div className="h-screen w-full flex flex-col items-center justify-center bg-[#020617] text-white gap-3 font-sans">
@@ -668,7 +698,7 @@ const DriverDashboard = () => {
     }
 
     return (
-        <div data-driver-navigation-layout className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
+        <div data-driver-navigation-layout data-driver-native={Capacitor.isNativePlatform()} className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
             {/* Background Interactive Map */}
             <div className="absolute inset-0 z-0">
                 <InteractiveMap
@@ -710,9 +740,9 @@ const DriverDashboard = () => {
             <div className="relative z-10 h-full flex flex-col pointer-events-none justify-between">
                 
                 {/* Header Controls (Only pointer events are auto) */}
-                <div className="p-4 flex justify-between items-start pointer-events-auto">
+                <div data-driver-header className="driver-control-header flex flex-wrap justify-between items-start gap-2 shrink-0 pointer-events-none">
                     {!activeRide && (
-                        <div className="bg-[#0F172A]/90 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 flex items-center gap-3 shadow-lg transition-all duration-300">
+                        <div className="order-1 bg-[#0F172A]/90 backdrop-blur-md px-3 py-2 min-h-11 rounded-full border border-white/10 flex items-center gap-2 shadow-lg transition-all duration-300 pointer-events-auto">
                             <div className={`w-2.5 h-2.5 rounded-full ${isOnline && (subscriptionStatus === 'SUBSCRIBED' || subscriptionStatus === 'POLLING') ? 'bg-emerald-500 animate-pulse' : isOnline ? 'bg-amber-500 animate-pulse' : 'bg-red-500'}`}></div>
                             <span className="font-bold text-xs tracking-wider uppercase">
                                 {!isOnline ? 'Desconectado' :
@@ -726,7 +756,7 @@ const DriverDashboard = () => {
                     {profile?.subscription_status === 'suspended' && (
                         <button
                             onClick={() => navigate('/higo-pay')}
-                            className="bg-red-500/20 hover:bg-red-500/30 backdrop-blur-md px-3 py-2 rounded-full border border-red-500/40 flex items-center gap-2 shadow-lg ml-2 active:scale-95 transition-all"
+                            className="order-3 basis-full max-w-max bg-red-500/20 hover:bg-red-500/30 backdrop-blur-md px-3 py-2 rounded-full border border-red-500/40 flex items-center gap-2 shadow-lg active:scale-95 transition-all pointer-events-auto"
                         >
                             <span className="material-symbols-outlined text-red-400 text-base">error</span>
                             <span className="font-bold text-xs text-red-300 tracking-wide">Renovar membresía</span>
@@ -736,7 +766,7 @@ const DriverDashboard = () => {
                     {profile?.subscription_status === 'active' && membershipDaysLeft !== null && membershipDaysLeft > 0 && membershipDaysLeft <= 7 && (
                         <button
                             onClick={() => navigate('/higo-pay')}
-                            className={`backdrop-blur-md px-3 py-2 rounded-full border flex items-center gap-2 shadow-lg ml-2 active:scale-95 transition-all ${
+                            className={`order-3 basis-full max-w-max backdrop-blur-md px-3 py-2 rounded-full border flex items-center gap-2 shadow-lg active:scale-95 transition-all pointer-events-auto ${
                                 membershipSeverity === 'critical'
                                     ? 'bg-red-500/20 hover:bg-red-500/30 border-red-500/40'
                                     : 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/40'
@@ -753,14 +783,15 @@ const DriverDashboard = () => {
                         </button>
                     )}
 
-                    <div className="flex gap-2 ml-auto">
-                        <button onClick={() => navigate('/higo-pay')} className="w-10 h-10 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-cyan-500/20 transition-colors" title="Higo Pay">
+                    <div data-driver-toolbar className="order-2 flex gap-1.5 ml-auto shrink-0 items-center pointer-events-auto">
+                        <div ref={setQrControlContainer} className="w-11 h-11 shrink-0" />
+                        <button onClick={() => navigate('/higo-pay')} aria-label="Higo Pay" className="w-11 h-11 shrink-0 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-cyan-500/20 transition-colors" title="Higo Pay">
                             <span className="material-symbols-outlined text-cyan-400 text-lg">wallet</span>
                         </button>
-                        <button onClick={() => navigate('/driver/stats')} className="w-10 h-10 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-emerald-500/20 transition-colors" title="Mis estadísticas">
+                        <button onClick={() => navigate('/driver/stats')} aria-label="Mis estadísticas" className="w-11 h-11 shrink-0 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-emerald-500/20 transition-colors" title="Mis estadísticas">
                             <span className="material-symbols-outlined text-white text-lg">bar_chart</span>
                         </button>
-                        <button onClick={handleLogout} className="w-10 h-10 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-red-500/20 transition-colors" title="Salir">
+                        <button onClick={handleLogout} aria-label="Cerrar sesión" className="w-11 h-11 shrink-0 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-red-500/20 transition-colors" title="Salir">
                             <span className="material-symbols-outlined text-white text-lg">logout</span>
                         </button>
                     </div>
@@ -826,6 +857,7 @@ const DriverDashboard = () => {
                 navStep={navStep}
                 confirmDriverPayment={confirmDriverPayment}
                 handleQRClosed={handleQRClosed}
+                controlContainer={qrControlContainer}
             />
 
             {/* POD obligatorio antes de transición de envío */}

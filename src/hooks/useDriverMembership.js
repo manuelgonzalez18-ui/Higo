@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { supabase } from '../services/supabase';
+import { readWithDeadline, unwrapRead } from '../utils/readWithDeadline.mjs';
 
 // Lee la última membresía activa del conductor desde driver_memberships y
 // derivá días restantes / banda de severidad. La RLS garantiza que un driver
@@ -21,29 +22,44 @@ import { supabase } from '../services/supabase';
 export function useDriverMembership(driverId) {
     const [membership, setMembership] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(false);
+    const requestVersion = useRef(0);
     // `now` se setea después del mount para no llamar Date.now() durante render
     // (react-hooks/purity). Refresh cada minuto alcanza para una pantalla que
     // muestra días restantes con resolución diaria.
     const [now, setNow] = useState(0);
 
     const fetchLatest = useCallback(async () => {
-        if (!driverId) { setMembership(null); setLoading(false); return; }
+        const version = ++requestVersion.current;
+        if (!driverId) { setMembership(null); setLoading(false); setError(false); return; }
         setLoading(true);
-        const { data } = await supabase
-            .from('driver_memberships')
-            .select('id, plan, period, paid_at, expires_at, status')
-            .eq('driver_id', driverId)
-            .order('expires_at', { ascending: false })
-            .limit(1)
-            .maybeSingle();
-        setMembership(data || null);
-        setLoading(false);
+        setError(false);
+        try {
+            const data = unwrapRead(await readWithDeadline(signal => supabase
+                .from('driver_memberships')
+                .select('id, plan, period, paid_at, expires_at, status')
+                .eq('driver_id', driverId)
+                .order('expires_at', { ascending: false })
+                .limit(1)
+                .maybeSingle()
+                .abortSignal(signal)));
+            if (version === requestVersion.current) setMembership(data || null);
+        } catch {
+            if (version === requestVersion.current) { setMembership(null); setError(true); }
+        } finally {
+            if (version === requestVersion.current) setLoading(false);
+        }
     }, [driverId]);
 
     useEffect(() => {
         let cancelled = false;
-        const id = setTimeout(() => { if (!cancelled) fetchLatest(); }, 0);
-        return () => { cancelled = true; clearTimeout(id); };
+        const id = setTimeout(() => {
+            if (!cancelled) {
+                setMembership(null);
+                fetchLatest();
+            }
+        }, 0);
+        return () => { cancelled = true; clearTimeout(id); requestVersion.current++; };
     }, [fetchLatest]);
 
     useEffect(() => {
@@ -64,5 +80,5 @@ export function useDriverMembership(driverId) {
         return { expiresAt: exp, daysLeft: dl, severity: sev };
     }, [membership, now]);
 
-    return { membership, expiresAt, daysLeft, severity, loading, refresh: fetchLatest };
+    return { membership, expiresAt, daysLeft, severity, loading, error, refresh: fetchLatest };
 }
