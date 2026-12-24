@@ -45,8 +45,8 @@ test('ride message push remains compatible with PHP hosts without str_starts_wit
     assert.match(chat, /if \(!pushResponse\.ok\)/);
 });
 
-test('Android release version is 1.5.35 build 67', async () => {
+test('Android release version is 1.5.36 build 68', async () => {
     const gradle = await read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 67/);
-    assert.match(gradle, /versionName \"1\.5\.35\"/);
+    assert.match(gradle, /versionCode 68/);
+    assert.match(gradle, /versionName \"1\.5\.36\"/);
 });
