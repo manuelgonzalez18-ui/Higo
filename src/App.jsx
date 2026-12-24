@@ -90,6 +90,8 @@ import { ensureFcmRegistration, subscribeForegroundMessages } from './services/p
 import { getDirectedRideOfferForRide } from './services/rideApi';
 import DriverRequestCard from './components/DriverRequestCard';
 import { supabase } from './services/supabase';
+import { readSessionProfile, homeMode } from './utils/sessionProfile.mjs';
+import { readWithDeadline, unwrapRead } from './utils/readWithDeadline.mjs';
 import { useGeolocation } from './hooks/useGeolocation';
 import LocationDisclosure from './components/LocationDisclosure';
 import { ToastProvider, toast } from './components/Toast';
@@ -117,39 +119,101 @@ const ONBOARDING_SKIP_PREFIXES = [
 // + en cada auth state change (login fresh). El check es barato
 // (1-2 queries cacheables) y se evita re-disparar si ya estamos en
 // onboarding.
-const OnboardingGate = () => {
+const OnboardingGate = ({ homeUserId = null }) => {
     const navigate = useNavigate();
     const location = useLocation();
     React.useEffect(() => {
         let cancelled = false;
         const skip = ONBOARDING_SKIP_PREFIXES.some(p => location.pathname.startsWith(p));
-        if (skip) return;
+        // RootHome resolves the role first; do not race its driver redirect.
+        if (skip || (location.pathname === '/' && !homeUserId)) return;
         (async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (cancelled || !user) return;
-            const { data: profile } = await supabase
-                .from('profiles')
-                .select('role')
-                .eq('id', user.id)
-                .maybeSingle();
-            if (cancelled || (profile?.role && profile.role !== 'passenger')) return;
-            const { data: prefs } = await supabase
-                .from('user_preferences')
-                .select('onboarded_at')
-                .eq('user_id', user.id)
-                .maybeSingle();
-            if (cancelled) return;
-            // Si la tabla no existe todavía (mig 38 no aplicada en prod)
-            // el maybeSingle devuelve error en data y prefs === null —
-            // no nag para no romper la app.
-            if (prefs === null) return;
-            if (!prefs.onboarded_at) {
-                navigate('/onboarding', { replace: true });
+            try {
+                let userId = homeUserId;
+                if (!userId) {
+                    const identity = await readSessionProfile(supabase);
+                    if (cancelled || identity.profile?.role !== 'passenger') return;
+                    userId = identity.user.id;
+                }
+                const prefs = unwrapRead(await readWithDeadline(signal => supabase
+                    .from('user_preferences')
+                    .select('onboarded_at')
+                    .eq('user_id', userId)
+                    .maybeSingle()
+                    .abortSignal(signal)));
+                if (!cancelled && prefs && !prefs.onboarded_at) {
+                    navigate('/onboarding', { replace: true });
+                }
+            } catch {
+                // Optional passenger onboarding must not redirect on a failed read.
             }
         })();
         return () => { cancelled = true; };
-    }, [location.pathname, navigate]);
+    }, [location.pathname, navigate, homeUserId]);
     return null;
+};
+
+// Only the root route resolves the initial profile. Explicit routes (active
+// ride, driver stats, payment, admin and reset-password) keep their own guards.
+const RootHome = () => {
+    const [identity, setIdentity] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const driverSite = window.location.hostname.includes('higodriver.com');
+
+    useEffect(() => {
+        let disposed = false;
+        let version = 0;
+        let observedUserId;
+        const resolve = async () => {
+            const current = ++version;
+            try {
+                const result = await readSessionProfile(supabase);
+                if (disposed || current !== version) return;
+                observedUserId = result.user?.id ?? null;
+                setIdentity(result);
+                setFailed(false);
+            } catch {
+                if (!disposed && current === version) setFailed(true);
+            }
+        };
+        void resolve();
+        const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+            if (disposed) return;
+            if (event === 'SIGNED_OUT') {
+                version++;
+                observedUserId = null;
+                setIdentity({ user: null, profile: null });
+                setFailed(false);
+            } else if (event === 'SIGNED_IN' && session?.user?.id && session.user.id !== observedUserId) {
+                observedUserId = session.user.id;
+                setIdentity(null);
+                setFailed(false);
+                void resolve();
+            }
+        });
+        return () => { disposed = true; version++; authSub?.subscription?.unsubscribe(); };
+    }, [attempt]);
+
+    if (failed) return (
+        <div className="min-h-screen bg-[#0F1014] text-white flex flex-col items-center justify-center gap-4 px-6 text-center">
+            <p className="text-lg font-bold">No pudimos verificar tu perfil</p>
+            <p className="text-sm text-gray-400">Comprueba tu conexión y vuelve a intentar.</p>
+            <button type="button" onClick={() => { setFailed(false); setIdentity(null); setAttempt(value => value + 1); }} className="px-6 py-3 rounded-xl bg-blue-600 font-bold">Reintentar</button>
+        </div>
+    );
+    if (!identity) return (
+        <div role="status" className="min-h-screen bg-[#0F1014] text-white flex items-center justify-center">
+            Abriendo Higo…
+        </div>
+    );
+    const mode = homeMode(identity, driverSite);
+    if (mode === 'driver') return <Navigate to="/driver" replace />;
+    if (mode === 'driver-landing') return <DriverLandingPage />;
+    return <>
+        {identity.profile?.role === 'passenger' && <OnboardingGate homeUserId={identity.user.id} />}
+        <RequestRidePage currentUser={identity.user} />
+    </>;
 };
 
 
@@ -530,14 +594,7 @@ const App = () => {
         </div>
       }>
       <Routes>
-        <Route
-          path="/"
-          element={
-            window.location.hostname.includes('higodriver.com')
-              ? <DriverLandingPage />
-              : <RequestRidePage />
-          }
-        />
+        <Route path="/" element={<RootHome />} />
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/schedule" element={<ScheduleRidePage />} />

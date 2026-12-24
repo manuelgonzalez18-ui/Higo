@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../services/supabase';
 import RideBcvAmount from '../RideBcvAmount';
 import { toast } from '../Toast';
@@ -13,7 +14,8 @@ const PaymentReceiptModal = ({
     profile,
     navStep,
     confirmDriverPayment,
-    handleQRClosed
+    handleQRClosed,
+    controlContainer
 }) => {
     const fileInputRef = useRef(null);
     const [uploading, setUploading] = useState(false);
@@ -111,11 +113,14 @@ const PaymentReceiptModal = ({
     };
 
     if (!modalOpen) {
-        return (
+        if (!controlContainer) return null;
+        // The QR control shares the responsive safe-area toolbar with Pay,
+        // stats and logout; the modal still owns upload and payment state.
+        return createPortal(
             <button
                 type="button"
                 onClick={() => setManageOpen(true)}
-                className="absolute top-4 right-[10rem] z-20 w-10 h-10 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-violet-500/20 transition-colors pointer-events-auto"
+                className="relative w-11 h-11 bg-[#0F172A]/90 backdrop-blur-md rounded-full flex items-center justify-center border border-white/10 shadow-lg hover:bg-violet-500/20 transition-colors pointer-events-auto"
                 title={qrUrl ? 'Mostrar o cambiar QR de cobro' : 'Cargar QR de cobro'}
                 aria-label={qrUrl ? 'Mostrar o cambiar QR de cobro' : 'Cargar QR de cobro'}
             >
@@ -126,7 +131,7 @@ const PaymentReceiptModal = ({
                         aria-hidden="true"
                     />
                 )}
-            </button>
+            </button>, controlContainer
         );
     }
 

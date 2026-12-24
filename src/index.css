@@ -275,3 +275,22 @@
   -webkit-backdrop-filter: blur(20px) saturate(180%);
   border: 1px solid rgba(0, 0, 0, 0.06);
 }
+/* The floating driver controls stay below system bars / camera cutouts.
+   Android WebView versions that report a zero CSS safe-area still receive
+   a conservative portrait inset. The map remains edge-to-edge. */
+.driver-control-header {
+    --driver-top-inset: env(safe-area-inset-top, 0px);
+    padding-top: calc(var(--driver-top-inset) + 12px);
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-bottom: 8px;
+}
+[data-driver-native="true"] .driver-control-header {
+    --driver-top-inset: max(env(safe-area-inset-top, 0px), 44px);
+    padding-top: calc(var(--driver-top-inset) + 8px);
+}
+@media (orientation: landscape) {
+    [data-driver-native="true"] .driver-control-header {
+        --driver-top-inset: max(env(safe-area-inset-top, 0px), 28px);
+    }
+}
