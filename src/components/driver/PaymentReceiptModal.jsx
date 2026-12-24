@@ -131,6 +131,7 @@ const PaymentReceiptModal = ({
     }
 
     const isDelivery = Boolean(activeRide && (activeRide.service_type === 'delivery' || activeRide.delivery_info));
+    const isBinanceTripPayment = !manageOpen && !isDelivery && activeRide?.payment_method === 'binance';
     const isSenderPayer = Boolean(
         isDelivery && (activeRide.delivery_info?.payer === 'sender' || activeRide.payer === 'sender')
     );
@@ -140,7 +141,9 @@ const PaymentReceiptModal = ({
         ? 'Carga el QR que mostrarás al cliente para recibir el pago al finalizar el viaje.'
         : 'Muestra este código al pasajero para recibir tu pago móvil.';
 
-    if (!manageOpen && navStep === 1 && isSenderPayer) {
+    if (isBinanceTripPayment) {
+        subtitleText = 'El pasajero eligió Binance. Coordina el pago directamente con el pasajero.';
+    } else if (!manageOpen && navStep === 1 && isSenderPayer) {
         titleText = 'Cobro de Origen (Envío)';
         subtitleText = 'El remitente debe realizar el Pago Móvil antes de iniciar la ruta.';
     } else if (!manageOpen && isDelivery) {
@@ -160,44 +163,56 @@ const PaymentReceiptModal = ({
                     {subtitleText}
                 </p>
 
-                <div className="bg-white p-3.5 rounded-[24px] mb-4 mx-auto w-48 h-48 flex items-center justify-center border border-white/10 shadow-inner relative group">
-                    {qrUrl ? (
-                        <img src={qrUrl} alt="Código QR de cobro del conductor" className="w-full h-full object-contain rounded-lg" />
-                    ) : (
-                        <div className="w-full h-full rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center gap-2 text-slate-500 px-4">
-                            <span className="material-symbols-outlined text-5xl">qr_code_2</span>
-                            <span className="text-xs font-bold leading-tight">Aún no has cargado tu QR</span>
+                {isBinanceTripPayment ? (
+                    <div className="mb-5 rounded-2xl border border-amber-400/30 bg-amber-400/10 p-4 text-center">
+                        <span className="material-symbols-outlined text-3xl text-amber-400">currency_exchange</span>
+                        <p className="mt-1 font-bold text-amber-300">Binance</p>
+                        <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                            Verifica que el pago haya llegado a tu cuenta de Binance antes de marcarlo como recibido.
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        <div className="bg-white p-3.5 rounded-[24px] mb-4 mx-auto w-48 h-48 flex items-center justify-center border border-white/10 shadow-inner relative group">
+                            {qrUrl ? (
+                                <img src={qrUrl} alt="Código QR de cobro del conductor" className="w-full h-full object-contain rounded-lg" />
+                            ) : (
+                                <div className="w-full h-full rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center gap-2 text-slate-500 px-4">
+                                    <span className="material-symbols-outlined text-5xl">qr_code_2</span>
+                                    <span className="text-xs font-bold leading-tight">Aún no has cargado tu QR</span>
+                                </div>
+                            )}
+                            {uploading && (
+                                <div className="absolute inset-0 bg-black/70 rounded-[24px] flex flex-col items-center justify-center text-white text-xs font-bold gap-2">
+                                    <span className="material-symbols-outlined animate-spin">progress_activity</span>
+                                    Subiendo QR...
+                                </div>
+                            )}
                         </div>
-                    )}
-                    {uploading && (
-                        <div className="absolute inset-0 bg-black/70 rounded-[24px] flex flex-col items-center justify-center text-white text-xs font-bold gap-2">
-                            <span className="material-symbols-outlined animate-spin">progress_activity</span>
-                            Subiendo QR...
-                        </div>
-                    )}
-                </div>
 
-                {profile?.full_name && (
-                    <p className="text-xs font-bold text-white mb-3">Cobro de {profile.full_name}</p>
+                        {profile?.full_name && (
+                            <p className="text-xs font-bold text-white mb-3">Cobro de {profile.full_name}</p>
+                        )}
+
+                        <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={handleQRUpload}
+                            disabled={uploading}
+                        />
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            disabled={uploading}
+                            className="inline-flex items-center gap-1.5 mb-5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-gray-200 px-4 py-2 rounded-full font-bold cursor-pointer transition-colors active:scale-95 border border-white/5"
+                        >
+                            <span className="material-symbols-outlined text-base">cloud_upload</span>
+                            {qrUrl ? 'Cambiar imagen QR' : 'Cargar código QR'}
+                        </button>
+                    </>
                 )}
-
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={handleQRUpload}
-                    disabled={uploading}
-                />
-                <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={uploading}
-                    className="inline-flex items-center gap-1.5 mb-5 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-gray-200 px-4 py-2 rounded-full font-bold cursor-pointer transition-colors active:scale-95 border border-white/5"
-                >
-                    <span className="material-symbols-outlined text-base">cloud_upload</span>
-                    {qrUrl ? 'Cambiar imagen QR' : 'Cargar código QR'}
-                </button>
 
                 {manageOpen && (
                     <div className="bg-violet-500/10 border border-violet-500/20 rounded-2xl p-4 mb-5 text-left">

@@ -748,9 +748,9 @@ const RideStatusPage = () => {
                                         <span className="material-symbols-outlined block text-lg mb-1">payments</span>
                                         Efectivo
                                     </button>
-                                    <button onClick={() => confirmPayment('zelle')} className="py-3 bg-purple-600 hover:bg-purple-700 rounded-xl text-white text-xs font-bold active:scale-95 transition-all">
-                                        <span className="material-symbols-outlined block text-lg mb-1">credit_card</span>
-                                        Zelle
+                                    <button onClick={() => confirmPayment('binance')} className="py-3 bg-amber-400 hover:bg-amber-500 rounded-xl text-slate-950 text-xs font-bold active:scale-95 transition-all">
+                                        <span className="material-symbols-outlined block text-lg mb-1">currency_exchange</span>
+                                        Binance
                                     </button>
                                 </div>
                             </div>
