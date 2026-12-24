@@ -24,8 +24,8 @@ test('the incoming-message subscription still starts from rideId, not chat visib
     assert.ok(effectEnd > realtime);
 });
 
-test('release is Higo 1.5.38 build 70', async () => {
+test('release is Higo 1.5.39 build 71', async () => {
     const gradle = await read('android/app/build.gradle');
-    assert.match(gradle, /versionCode 70/);
-    assert.match(gradle, /versionName "1\.5\.38"/);
+    assert.match(gradle, /versionCode 71/);
+    assert.match(gradle, /versionName "1\.5\.39"/);
 });
