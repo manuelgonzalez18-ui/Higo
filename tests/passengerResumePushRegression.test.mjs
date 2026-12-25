@@ -24,14 +24,17 @@ test('ride status push retries and survives screen transitions', async () => {
 });
 
 test('native token persistence survives auth races and resume', async () => {
-    const [push, app] = await Promise.all([
+    const [push, app, watcher] = await Promise.all([
         read('src/services/pushNotifications.js'),
         read('src/App.jsx'),
+        read('src/hooks/useHigoSessionWatcher.js'),
     ]);
     assert.match(push, /supabase\.auth\.getSession\(\)/);
     assert.match(push, /NATIVE_TOKEN_CACHE_KEY/);
     assert.match(push, /pendingNativeToken/);
-    assert.match(app, /if \(isActive\) \{[\s\S]*ensureFcmRegistration\(\)/);
+    assert.match(app, /useHigoSessionWatcher\(\{onNativeResume:ensureFcmRegistration\}\)/);
+    assert.match(watcher, /if \(!clubOnly && Capacitor\.isNativePlatform\(\)\)/);
+    assert.match(watcher, /if \(isActive\) \{\s*checkSession\(\);\s*onNativeResume\?\.\(\);/);
 });
 
 test('Android background service uses real activity state and keeps TTS awake', async () => {
