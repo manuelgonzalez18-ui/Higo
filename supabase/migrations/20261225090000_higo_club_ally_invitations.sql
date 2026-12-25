@@ -180,5 +180,19 @@ grant execute on function higo_club.invite_admin(text,jsonb),public.higo_club_in
   higo_club.invite_accept(text),public.higo_club_invite_accept(text) to authenticated;
 grant usage on schema higo_club to service_role;
 grant execute on function higo_club.invite_service(text,jsonb),public.higo_club_invite_service(text,jsonb) to service_role;
+-- A manual removal must also invalidate any unaccepted link for the same
+-- venue and email, including links issued before a manual operator binding.
+create or replace function higo_club.revoke_operator_invites()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+  update higo_club.invitations x set revoked_at=clock_timestamp()
+    where x.venue_id=old.venue_id and x.claimed_at is null and x.revoked_at is null
+      and exists(select 1 from auth.users u where u.id=old.user_id and lower(u.email)=x.email);
+  return old;
+end $$;
+revoke all on function higo_club.revoke_operator_invites() from public,anon,authenticated,service_role;
+drop trigger if exists hc_revoke_operator_invites on higo_club.operators;
+create trigger hc_revoke_operator_invites after delete on higo_club.operators
+for each row execute function higo_club.revoke_operator_invites();
 notify pgrst,'reload schema';
 commit;

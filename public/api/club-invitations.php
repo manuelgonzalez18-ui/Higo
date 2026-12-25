@@ -3,6 +3,13 @@ declare(strict_types=1);
 require_once __DIR__ . '/_driver_applications.php';
 require_once __DIR__ . '/_cors.php';
 require_once __DIR__ . '/_ratelimit.php';
+// The request may contain a new password or an invitation secret. Never emit
+// stack traces, HTTP bodies, tokens, or request arguments into web output/logs.
+ini_set('display_errors', '0');
+set_exception_handler(static function (Throwable $e): void {
+    error_log('[club-invitations] request failed');
+    da_send(503,['ok'=>false,'error'=>'No se pudo confirmar la operación. Consulta el estado antes de reintentar.']);
+});
 
 $cfg = da_config();
 api_apply_cors($cfg, 'POST, OPTIONS');
