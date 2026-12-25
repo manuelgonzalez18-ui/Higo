@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_driver_applications.php';
+require_once __DIR__ . '/_driver_capture.php';
 require_once __DIR__ . '/_cors.php';
 require_once __DIR__ . '/_ratelimit.php';
 
@@ -34,6 +35,7 @@ $year = ($yearRaw === '' || $yearRaw === null) ? null : (int) $yearRaw;
 
 if (!preg_match('/^HD-\d{8}-[A-F0-9]{8}$/', $code)) da_send(422, ['ok' => false, 'error' => 'invalid_application_code']);
 if (!in_array($incomingStatus, ['pending_delivery','received','delivery_failed'], true)) da_send(422, ['ok' => false, 'error' => 'invalid_status']);
+if (!(($input['accept_terms'] ?? false) === true) || !(($input['accept_privacy'] ?? false) === true)) da_send(422, ['ok' => false, 'error' => 'legal_acceptance_required']);
 if (!filter_var($email, FILTER_VALIDATE_EMAIL)) da_send(422, ['ok' => false, 'error' => 'invalid_email']);
 if (!preg_match('/^[VEJPG]-?\d{5,12}$/', $cedula)) da_send(422, ['ok' => false, 'error' => 'invalid_cedula']);
 if (strlen($phoneDigits) < 10 || strlen($phoneDigits) > 15) da_send(422, ['ok' => false, 'error' => 'invalid_phone']);
@@ -69,7 +71,7 @@ $commonPayload = [
     'accept_terms' => (bool) ($input['accept_terms'] ?? false),
     'accept_privacy' => (bool) ($input['accept_privacy'] ?? false),
     'accept_contact' => (bool) ($input['accept_contact'] ?? false),
-    'source' => substr(trim((string) ($input['source'] ?? 'higodriver.com')), 0, 80),
+    'source' => preg_match('/^higodriver\.com(?::[a-z0-9_-]{1,48})?$/D', (string) ($input['source'] ?? '')) ? (string) $input['source'] : 'higodriver.com',
     'submitted_ip_hash' => substr(trim((string) ($input['submitted_ip_hash'] ?? '')), 0, 128) ?: null,
     'confirmation_email_sent' => (bool) ($input['confirmation_email_sent'] ?? false),
 ];
@@ -89,6 +91,9 @@ if ($existing !== null) {
         da_send(409, ['ok' => false, 'error' => 'application_code_conflict']);
     }
 
+    if (strtolower((string) $existing['email']) !== $email || strtoupper((string) $existing['cedula']) !== $cedula || strtoupper((string) $existing['license_plate']) !== $plate) {
+        da_send(409, ['ok' => false, 'error' => 'application_identity_conflict']);
+    }
     $currentStatus = (string) ($existing['status'] ?? 'pending_delivery');
     $advancedStatuses = [
         'under_review', 'documents_requested', 'documents_submitted', 'correction_requested',
@@ -107,12 +112,14 @@ if ($existing !== null) {
         $effectiveStatus = $currentStatus;
     }
 
-    $patchPayload = $commonPayload + [
+    // Identity, referral and original registration data are immutable on retries.
+    $patchPayload = [
+        'confirmation_email_sent' => (bool) ($existing['confirmation_email_sent'] ?? false) || $commonPayload['confirmation_email_sent'],
         'status' => $effectiveStatus,
         'last_status_changed_at' => $effectiveStatus !== $currentStatus ? gmdate('c') : (string) ($existing['last_status_changed_at'] ?? gmdate('c')),
     ];
     [$writeStatus, $writeBody] = bl_http_patch(
-        $cfg['_supabase_url'] . '/rest/v1/driver_applications?id=eq.' . rawurlencode((string) $existing['id']),
+        $cfg['_supabase_url'] . '/rest/v1/driver_applications?id=eq.' . rawurlencode((string) $existing['id']) . '&status=eq.' . rawurlencode($currentStatus),
         (string) json_encode($patchPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
         da_service_headers($cfg, ['Prefer: return=representation'])
     );
@@ -158,9 +165,16 @@ try {
     error_log('[driver-applications-ingest] event failed: ' . $e->getMessage());
 }
 
+// Existing clients do not request auto-invitation. It is enabled only after
+// reliable central storage, never from an unauthenticated public request.
+$inviteSent = false;
+if ($incomingStatus === 'received' && $effectiveStatus === 'received' && ($input['auto_invite'] ?? false) === true) {
+    $inviteSent = dc_issue_email($cfg, $code, $email, true);
+}
 da_send(200, [
     'ok' => true,
     'application_id' => $code,
     'status' => $effectiveStatus,
     'created' => $created,
+    'invite_sent' => $inviteSent,
 ]);
