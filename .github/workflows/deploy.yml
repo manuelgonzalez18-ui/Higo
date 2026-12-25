@@ -254,6 +254,15 @@ jobs:
           echo "::error::Smoke test fallo despues de 3 intentos. higoapp.com puede estar sirviendo HTML viejo o roto."
           exit 1
 
+      - name: Smoke test Higo Club invitation endpoint
+        run: |
+          status=$(curl -sS --max-time 30 -o /tmp/club-invite-response -w '%{http_code}' https://higoapp.com/api/club-invitations.php)
+          test "$status" = 405
+          grep -q 'method_not_allowed' /tmp/club-invite-response
+          status=$(curl -sS --max-time 30 -X OPTIONS -H 'Origin: https://higodriver.com' -D /tmp/club-invite-cors -o /dev/null -w '%{http_code}' https://higoapp.com/api/club-invitations.php)
+          test "$status" = 204
+          grep -iq '^access-control-allow-origin: https://higodriver.com' /tmp/club-invite-cors
+
       - name: Smoke test Higo Club production bundle
         if: ${{ env.VITE_HIGO_CLUB_ENABLED == 'true' }}
         run: |
@@ -354,3 +363,4 @@ jobs:
             fi
           done
           echo "Higo Club web verificado en higodriver.com/club/."
+

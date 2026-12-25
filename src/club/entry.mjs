@@ -36,5 +36,6 @@ export function isClubBrowserPortal({ hostname, pathname }) {
 
 export function clubAuthHash(hash) {
     const path = (hash || '').split('?')[0];
-    return path === '#/club/aliados' ? '#/auth?club=aliados' : '#/auth?club=beneficios';
+    return (path === '#/club/aliados' || path === '#/club/invitacion' || path === '#/club/bienvenida') ? '#/auth?club=aliados' : '#/auth?club=beneficios';
 }
+

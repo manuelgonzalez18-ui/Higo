@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReceiptLookup from './ReceiptLookup';
+import AllyInvitations from './AllyInvitations';
 import { AdminInsights, AdminCases } from './ClubInsights';
 import { cents, day, local, money, normalizeOffer, kinds, vehicles } from './rules.mjs';
 
@@ -105,8 +106,9 @@ function Partners({data, execute}) {
                 <section>
                     <h3>{site.shop}</h3><p>{site.address} · {site.hours}</p>
                     <details><summary>Editar sede</summary><Venue data={data} site={site} execute={execute} /></details>
-                    <h3>Operadores</h3>
-                    <p>Usa una cuenta Higo individual de comercio o pasajero con el correo confirmado. El permiso se limita a esta sede.</p>
+                    <AllyInvitations key={id} venue={id} />
+                    <h3>Operadores con acceso</h3>
+                    <p>También puedes vincular manualmente una cuenta Higo individual con correo confirmado. El permiso se limita a esta sede.</p>
                     {site.operators.map(u => <details key={u.id}>
                         <summary>{u.email}</summary>
                         <p>Retirar al último operador pausa los convenios de esta sede.</p>
@@ -200,3 +202,4 @@ export default function AdminClub({data, execute, request}) {
             </section></div></>}
     </>;
 }
+

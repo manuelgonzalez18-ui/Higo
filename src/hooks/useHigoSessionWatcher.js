@@ -30,7 +30,7 @@ export function useHigoSessionWatcher({ clubOnly = false, onNativeResume } = {})
     const checkSession = async () => {
       try {
         const path = window.location.hash.split('?')[0];
-        if (path === '#/auth' || path === '#/admin' || path === '#/reset-password') {
+        if (path === '#/auth' || path === '#/admin' || path === '#/reset-password' || (clubOnly && path === '#/club/invitacion')) {
           return;
         }
 
@@ -138,7 +138,7 @@ export function useHigoSessionWatcher({ clubOnly = false, onNativeResume } = {})
           filter: `id=eq.${user.id}`
         }, (payload) => {
           const path = window.location.hash.split('?')[0];
-          if (path === '#/auth' || path === '#/admin' || path === '#/reset-password') {
+          if (path === '#/auth' || path === '#/admin' || path === '#/reset-password' || (clubOnly && path === '#/club/invitacion')) {
             return;
           }
 
@@ -226,3 +226,4 @@ export function useHigoSessionWatcher({ clubOnly = false, onNativeResume } = {})
     };
   }, [clubOnly, onNativeResume]);
 }
+
