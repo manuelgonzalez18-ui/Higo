@@ -1,0 +1,28 @@
+name: Driver capture checks
+on:
+  pull_request:
+    paths:
+      - 'public/api/driver-application*.php'
+      - 'public/api/_driver_capture.php'
+      - 'supabase/migrations/*driver_capture_progress.sql'
+      - 'scripts/test-driver-capture-progress.sql'
+      - 'tests/driverCaptureProgressRegression.test.mjs'
+      - 'src/pages/AdminDriverApplicationsPage.jsx'
+      - '.github/workflows/driver-capture-check.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          php -v
+          php -l public/api/_driver_capture.php
+          php -l public/api/driver-applications-ingest.php
+          php -l public/api/driver-application-progress.php
+          php -l public/api/driver-application-resend.php
+          node --test tests/driverCaptureProgressRegression.test.mjs
