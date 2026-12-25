@@ -86,3 +86,16 @@ test('admin route, permissions and scoped RPC are wired', () => {
     assert.match(client,/rpc\('higo_club_rpc'/);
     assert.doesNotMatch(client,/localStorage|\.from\('/);
 });
+
+test('receipt lookup is read-only and bound to authentication and venue assignments', () => {
+    const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    const sql=read('supabase/migrations/20261225051000_higo_club_receipts.sql');
+    assert.match(sql,/actor uuid:=auth\.uid\(\)/);
+    assert.match(sql,/op\.venue_id=p_venue and op\.user_id=actor/);
+    assert.match(sql,/higo_assert_admin\('manage_promos',true\)/);
+    assert.match(sql,/x\.redeemed_at is not null/);
+    assert.match(sql,/revoke all on function public\.higo_club_receipts\(uuid,uuid\) from public,anon,authenticated/);
+    assert.doesNotMatch(sql,/\b(update|insert into|delete from)\s+higo_club\.claims/i);
+    assert.match(read('src/club/ClubPage.jsx'),/reference:claim\.id/);
+    assert.match(reasonFor({message:'club_timeout'}),/no respondió a tiempo/);
+});

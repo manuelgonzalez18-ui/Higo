@@ -36,14 +36,27 @@ begin
  end;
  raise exception 'Club test expected denial on %',a;
 end $$;
+create function pg_temp.hc_receipt_denied(p_venue uuid,p_reference uuid,expected text) returns void language plpgsql as $$
+begin
+ begin
+   perform public.higo_club_receipts(p_venue,p_reference);
+ exception when others then
+   if position(expected in sqlerrm)=0 then raise; end if;
+   return;
+ end;
+ raise exception 'Club receipt test expected denial';
+end $$;
 set local role authenticated;
 do $$
 declare
   admin jsonb; v jsonb; f jsonb; c jsonb; ticket jsonb; check1 jsonb; result jsonb;
   note jsonb:='{"reason":"Control de calidad"}'; venue text; other_venue text; offid text; second text; city text;
   event_id text; campaign text; d date; testop text:='hc-test-3@example.invalid';
+  receipt jsonb; confirmed_id uuid;
 begin
  if has_function_privilege('anon','public.higo_club_rpc(text,jsonb)','execute') or
+    has_function_privilege('anon','public.higo_club_receipts(uuid,uuid)','execute') or
+    has_function_privilege('anon','higo_club.receipts(uuid,uuid)','execute') or
     has_table_privilege('authenticated','higo_club.claims','select,insert,update,delete') or
     has_function_privilege('authenticated','higo_club.eligibility(uuid,timestamptz)','execute') then
     raise exception 'Club access controls missing';
@@ -100,7 +113,28 @@ begin
  if (result->>'confirmed')::boolean is distinct from true or not public.higo_club_rpc('confirm',v)?'error' then
     raise exception 'Duplicate redemption';
  end if;
+ confirmed_id:=(result->>'id')::uuid;
+ receipt:=public.higo_club_receipts(venue::uuid,confirmed_id);
+ if jsonb_array_length(receipt->'receipts')<>1 or receipt#>>'{receipts,0,id}'<>confirmed_id::text
+    or (receipt#>>'{receipts,0,price}')::int<>500
+    or (receipt#>>'{receipts,0,saving}')::int<>100
+    or (receipt#>>'{receipts,0,confirmed}')::boolean is distinct from true
+    or (receipt->'receipts'->0) ?| array['driver_id','pin','proof','checked_by','subsidy'] then
+    raise exception 'Scoped receipt fields or amount';
+ end if;
+ if jsonb_array_length(public.higo_club_receipts(venue::uuid,null)->'receipts')<>1 then raise exception 'Store history'; end if;
+ perform pg_temp.hc_receipt_denied(null,confirmed_id,'club_operator_required');
+ perform pg_temp.hc_as(5);
+ if jsonb_array_length(public.higo_club_receipts(other_venue::uuid,confirmed_id)->'receipts')<>0 then
+    raise exception 'Receipt leaked across venues';
+ end if;
+ perform pg_temp.hc_receipt_denied(venue::uuid,confirmed_id,'club_operator_required');
+ perform pg_temp.hc_as(1);
+ receipt:=public.higo_club_receipts(null,confirmed_id);
+ if jsonb_array_length(receipt->'receipts')<>1 or (receipt#>>'{receipts,0,subsidy}')::int<>0 then raise exception 'Admin receipt'; end if;
+ perform pg_temp.hc_receipt_denied(null,null,'referencia exacta');
  perform pg_temp.hc_as(2);
+ perform pg_temp.hc_receipt_denied(venue::uuid,confirmed_id,'club_operator_required');
  if (public.higo_club_rpc('catalog')->>'savings')::int<>100 then raise exception 'Savings'; end if;
  perform pg_temp.hc_denied('issue',jsonb_build_object('offer',second),'plazo');
  ticket:=public.higo_club_rpc('reserve',jsonb_build_object('offer',event_id));
@@ -134,6 +168,7 @@ begin
  perform pg_temp.hc_as(3);
  perform pg_temp.hc_denied('confirm',jsonb_build_object('venue',venue,'claim',c->>'id','proof',check1->>'proof'),'club_operator_required');
  if jsonb_array_length(public.higo_club_rpc('stores')->'stores')<>0 then raise exception 'Revocation'; end if;
+ perform pg_temp.hc_receipt_denied(venue::uuid,confirmed_id,'club_operator_required');
 end $$;
 reset role;
 select 'club_behavior_passed' as test, count(*) as confirmed, sum(saving) as savings_cents,

@@ -36,3 +36,6 @@
 .hc-notice{position:sticky;top:8px;z-index:2;display:grid;gap:6px}.hc-notice:empty{display:none}
 .hc [role=status],.hc [role=alert]{padding:12px 15px;border-radius:14px;color:#96ffe2;background:#093f36}
 .hc [role=alert]{color:#ffe0d2;background:#64243b}
+
+.hc .hc-receipts{display:grid;gap:12px;min-width:0;border-top:1px solid #324463;padding-top:16px}
+.hc .hc-reference{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

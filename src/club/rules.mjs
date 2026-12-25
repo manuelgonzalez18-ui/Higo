@@ -40,6 +40,7 @@ export function unavailable(o, profile, now) {
 }
 export function reasonFor(error) {
     const labels = {
+        club_timeout: 'El servidor no respondió a tiempo. Consulta el estado antes de repetir la operación.',
         club_driver_required: 'Ingresa con una cuenta de conductor habilitada.',
         club_access_denied: 'Tu cuenta no tiene acceso al club.',
         club_operator_required: 'Se necesita una cuenta verificada y autorizada por el comercio.',

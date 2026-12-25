@@ -95,6 +95,66 @@ describe('Higo Club', () => {
         expect(container.textContent).toContain('Canje confirmado');
         expect(button('Confirmar entrega')).toBeUndefined();
     });
+    it('recovers a confirmed receipt after the confirmation response is lost', async () => {
+        const claim = {id:'00000000-0000-4000-a000-000000000001',title:'Servicio',price:500,saving:100,vehicle:'moto',kind:'wash',pin_until:'2026-12-18T14:35:00Z',proof:'nonce'};
+        const receipt = {...claim, proof:undefined, confirmed:true, redeemed_at:'2026-12-18T14:31:00Z'};
+        const store = {id:'store', shop:'Centro', address:'Calle 1', municipality:'Brión'};
+        rpc.mockImplementation((fn, {p_action,p_venue,p_reference}) => {
+            if (fn === 'higo_club_receipts') {
+                expect(p_venue).toBe('store');
+                expect(p_reference).toBe(claim.id);
+                return result({receipts:[receipt]});
+            }
+            if (p_action === 'stores') return result({stores:[store]});
+            if (p_action === 'check') return result(claim);
+            if (p_action === 'confirm') return Promise.reject(new Error('Network lost'));
+            throw new Error('Unexpected action');
+        });
+        await render('stores');
+        container.querySelector('[name="pin"]').value = '346901';
+        await act(async () => button('Verificar código').click());
+        await act(async () => button('Confirmar entrega').click());
+        expect(container.textContent).toContain('Canje confirmado');
+        expect(container.textContent).toContain(claim.id);
+        expect(rpc.mock.calls.filter(([,a])=>a.p_action === 'confirm')).toHaveLength(1);
+        expect(button('Reintentar confirmación')).toBeUndefined();
+    });
+    it('keeps the same reference when receipt recovery finds no confirmation', async () => {
+        const claim = {id:'pending-ref',title:'Lavado',price:1000,saving:200,vehicle:'standard',kind:'wash',pin_until:'2026-12-18T14:35:00Z',proof:'nonce'};
+        rpc.mockImplementation((fn, {p_action}) => {
+            if (fn === 'higo_club_receipts') return result({receipts:[]});
+            if (p_action === 'stores') return result({stores:[{id:'store',shop:'Centro',municipality:'Brión'}]});
+            if (p_action === 'check') return result(claim);
+            if (p_action === 'confirm') return Promise.reject(new Error('Network lost'));
+        });
+        await render('stores');
+        container.querySelector('[name="pin"]').value = '346901';
+        await act(async () => button('Verificar código').click());
+        await act(async () => button('Confirmar entrega').click());
+        expect(container.textContent).toContain('No vuelvas a cobrar');
+        expect(container.textContent).toContain('pending-ref');
+        expect(button('Consultar estado del canje')).toBeDefined();
+        expect(button('Reintentar confirmación')).toBeDefined();
+        expect(rpc.mock.calls.filter(([,a])=>a.p_action === 'confirm')).toHaveLength(1);
+    });
+    it('loads only authorized venue history and displays the cash amount', async () => {
+        rpc.mockImplementation((fn) => fn === 'higo_club_receipts'
+            ? result({receipts:[{id:'receipt-1',title:'Lavado',shop:'Centro',municipality:'Brión',vehicle:'moto',kind:'wash',price:500,saving:100,confirmed:true,redeemed_at:'2026-12-18T14:31:00Z'}]})
+            : result({stores:[{id:'store',shop:'Centro',municipality:'Brión'}]}));
+        await render('stores');
+        await act(async () => button('Consultar historial').click());
+        expect(rpc).toHaveBeenLastCalledWith('higo_club_receipts',{p_venue:'store',p_reference:null});
+        expect(container.textContent).toContain('Cobrado en caja $4,00');
+        expect(container.textContent).toContain('receipt-1');
+    });
+    it('timeouts do not leave the club blocked indefinitely', async () => {
+        rpc.mockImplementation(() => new Promise(() => {}));
+        await render('catalog');
+        expect(button('Consultando').disabled).toBe(true);
+        await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+        expect(container.textContent).toContain('El servidor no respondió a tiempo');
+        expect(button('Actualizar').disabled).toBe(false);
+    });
     it('blocks operators without assignments', async () => {
         rpc.mockResolvedValue({data:{stores:[]}});
         await render('stores');

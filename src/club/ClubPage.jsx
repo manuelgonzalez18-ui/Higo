@@ -3,15 +3,31 @@ import { Link } from 'react-router-dom';
 import { supabase } from '../services/supabase';
 import AdminNav from '../components/AdminNav';
 import AdminClub from './AdminClub';
+import ReceiptLookup from './ReceiptLookup';
 import { day, local, money, reasonFor, unavailable, vehicles, kinds } from './rules.mjs';
 import './club.css';
 
 async function request(action, payload = {}) {
-    const {data, error} = await supabase.rpc('higo_club_rpc', { p_action: action, p_data: payload });
-    if (error) throw error;
-    if (data?.error) throw { club: true, message: data.error };
-    if (!data) throw new Error();
-    return data;
+    const controller = new AbortController();
+    let timer;
+    try {
+        const call = action === 'receipts'
+            ? supabase.rpc('higo_club_receipts', {p_venue: payload.venue || null, p_reference: payload.reference || null})
+            : supabase.rpc('higo_club_rpc', { p_action: action, p_data: payload });
+        const task = typeof call.abortSignal === 'function' ? call.abortSignal(controller.signal) : call;
+        const {data, error} = await Promise.race([task, new Promise((_, reject) => {
+            timer = setTimeout(() => {
+                reject(new Error('club_timeout'));
+                controller.abort();
+            }, 12000);
+        })]);
+        if (error) throw error;
+        if (data?.error) throw { club: true, message: data.error };
+        if (!data) throw new Error();
+        return data;
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 export default function ClubPage({view}) {
@@ -63,7 +79,7 @@ function Content({view}) {
             result = await request(action, payload);
             if (success) setMessage(success);
             if (action === view) setData(result);
-            else if (view !== 'stores') setData(await request(view));
+            else if (view !== 'stores' && action !== 'receipts') setData(await request(view));
         } catch (e) {
             if (e.code === '42501' || e.code === 'PGRST301') setData(null);
             setError(reasonFor(e));
@@ -162,18 +178,43 @@ function Stores({data, execute}) {
             {data.stores.map(v => <option value={v.id} key={v.id}>{v.shop} · {v.address} · {v.municipality}</option>)}
         </select></label>
         <Validation key={venue} venue={venue} execute={execute} />
+        <ReceiptLookup key={'history-' + venue} venue={venue} execute={execute} />
     </section>;
 }
 
 function Validation({venue, execute}) {
     const [item, setItem] = useState(null);
+    const [uncertain, setUncertain] = useState(false);
     async function validate(e) {
         e.preventDefault();
         const form = e.currentTarget;
         const pin = new FormData(form).get('pin');
         const result = await execute('check', {venue, pin});
         form.reset();
+        setUncertain(false);
         setItem(result);
+    }
+    // A failed network response does not prove the database rejected the
+    // confirmation. Recover the same receipt; never silently start a new sale.
+    async function reconcile(claim) {
+        const result = await execute('receipts', {venue, reference:claim.id});
+        const receipt = result?.receipts?.find(row => row.id === claim.id && row.confirmed);
+        if (receipt) {
+            setItem({...claim, ...receipt});
+            setUncertain(false);
+        } else {
+            setUncertain(true);
+        }
+    }
+    async function confirm() {
+        const result = await execute('confirm', {venue, claim:item.id, proof:item.proof});
+        if (result?.confirmed) {
+            setItem({...item, ...result});
+            setUncertain(false);
+        } else {
+            setUncertain(true);
+            await reconcile(item);
+        }
     }
     if (!item) return <form onSubmit={validate}>
         <label>Código del conductor<input name="pin" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} placeholder="6 dígitos" autoComplete="off" /></label>
@@ -183,9 +224,15 @@ function Validation({venue, execute}) {
         <h3>{item.confirmed ? 'Canje confirmado' : 'Confirma al entregar'}</h3>
         <p>{item.title} · {vehicles[item.vehicle]}</p>
         <h2>{item.kind === 'event' ? 'Entrada patrocinada' : 'Cobrar ' + money(item.price-item.saving)}</h2>
-        {item.confirmed ? <p>Referencia {item.id} · {local(item.redeemed_at)}</p>
+        {item.confirmed ? <p role="status">Referencia {item.id} · {local(item.redeemed_at)}</p>
             : <><p>El código vence el {local(item.pin_until)}.</p>
-                <button onClick={async () => setItem(await execute('confirm', {venue, claim:item.id, proof:item.proof}))}>Confirmar entrega</button></>}
-        <button className="quiet" onClick={() => setItem(null)}>{item.confirmed ? 'Otro canje' : 'Volver sin confirmar'}</button>
+                {uncertain ? <>
+                    <p role="alert">No se pudo confirmar el resultado de la entrega. No vuelvas a cobrar ni generes otro canje; consulta la referencia antes de reintentar.</p>
+                    <p><small>Referencia {item.id}</small></p>
+                    <button onClick={() => reconcile(item)}>Consultar estado del canje</button>
+                    <button className="quiet" onClick={confirm}>Reintentar confirmación</button>
+                </> : <button onClick={confirm}>Confirmar entrega</button>}
+            </>}
+        <button className="quiet" onClick={() => { setItem(null); setUncertain(false); }}>{item.confirmed ? 'Otro canje' : uncertain ? 'Volver al historial (no cobrar de nuevo)' : 'Volver sin confirmar'}</button>
     </>;
 }

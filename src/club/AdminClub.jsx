@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import ReceiptLookup from './ReceiptLookup';
 import { cents, day, local, money, normalizeOffer, kinds, vehicles } from './rules.mjs';
 
 function Action({children, action, label, execute, fixed = {}, done}) {
@@ -182,7 +183,7 @@ export default function AdminClub({data, execute}) {
             <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>{t}</button>)}</div>
         {tab === 'Aliados' && <Partners data={data} execute={execute} />}
         {tab === 'Costos' && <Costs data={data} execute={execute} />}
-        {tab === 'Actividad' && <div className="hc-grid">
+        {tab === 'Actividad' && <><section><ReceiptLookup execute={execute} admin /></section><div className="hc-grid">
             <section><h3>Últimos canjes</h3>
                 {!data.recent.length && <p>No hay entregas confirmadas.</p>}
                 {data.recent.map(r => <div className="hc-item" key={r.id}>
@@ -193,6 +194,6 @@ export default function AdminClub({data, execute}) {
                 {!data.audit.length && <p>No hay cambios registrados.</p>}
                 {data.audit.map((r,i) => <div className="hc-item" key={i}>
                     <b>{r.reason}</b><p>{local(r.created_at)} · {r.action}</p></div>)}
-            </section></div>}
+            </section></div></>}
     </>;
 }
