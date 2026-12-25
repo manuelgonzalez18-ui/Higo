@@ -9,3 +9,12 @@ export function clubEntry({ hostname, pathname, hash, search }, enabled, preview
     if (path === '/aliados') return '/' + search + '#/club/aliados';
     return null;
 }
+
+// Redirect only to the two known club surfaces. Authentication is unchanged;
+// the receiving RPC verifies role, account status, membership and venue.
+export function clubLoginDestination(enabled, target) {
+    if (!enabled) return null;
+    if (target === 'beneficios') return '/club';
+    if (target === 'aliados') return '/club/aliados';
+    return null;
+}

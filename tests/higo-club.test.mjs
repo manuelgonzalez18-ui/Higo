@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clubEntry } from '../src/club/entry.mjs';
+import { clubEntry, clubLoginDestination } from '../src/club/entry.mjs';
 import { cents, money, unavailable, normalizeOffer, reasonFor } from '../src/club/rules.mjs';
 
 const offer = {kind:'wash', vehicles:['moto'], car:'10', moto:'5,00', rate:'20', capacity:'2', starts:'2026-12-01', ends:'2026-12-31', remaining:1};
@@ -123,4 +123,21 @@ test('renewal comparison waits for a complete observation window and counts driv
     assert.match(sql,/x\.redeemed_at<b\.expires_at/);
     assert.match(sql,/n\.expires_at>b\.expires_at/);
     assert.match(sql,/n\.voided_at is null/);
+});
+
+
+test('club login destinations are fixed and disabled with the flag', () => {
+    assert.equal(clubLoginDestination(true,'beneficios'),'/club');
+    assert.equal(clubLoginDestination(true,'aliados'),'/club/aliados');
+    for(const target of [null, 'driver', 'https://example.invalid', '/admin', '../admin']){
+        assert.equal(clubLoginDestination(true,target),null);
+    }
+    assert.equal(clubLoginDestination(false,'beneficios'),null);
+});
+test('production web enables the club via a kill switch and checks the explicit backend',()=>{
+    const workflow=readFileSync(new URL('../.github/workflows/deploy.yml',import.meta.url),'utf8');
+    assert.match(workflow,/VITE_HIGO_CLUB_ENABLED: \$\{\{ vars\.VITE_HIGO_CLUB_ENABLED \|\| 'true'/);
+    assert.match(workflow,/VITE_HIGO_CLUB_PREVIEW: 'false'/);
+    assert.match(workflow,/https:\/\/yfgomicdcwifgeumqsvv\.supabase\.co/);
+    assert.match(workflow,/Smoke test Higo Club production bundle/);
 });

@@ -6,9 +6,10 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import ClubPage from '../src/club/ClubPage';
 
 const rpc = vi.hoisted(() => vi.fn());
+const signOut = vi.hoisted(() => vi.fn());
 const session = vi.hoisted(() => ({ user: { id: 'fixture' } }));
 vi.mock('../src/services/supabase', () => ({supabase: {
-    rpc, auth: {onAuthStateChange(callback) {
+    rpc, auth: {signOut, onAuthStateChange(callback) {
         callback('INITIAL_SESSION', session);
         return {data: {subscription: {unsubscribe() {}}}};
     }}
@@ -21,6 +22,7 @@ beforeEach(() => {
     vi.setSystemTime(new Date('2026-12-18T14:30:00Z'));
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     rpc.mockReset();
+    signOut.mockReset();
     session.user = {id:'fixture'};
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -258,5 +260,20 @@ describe('Higo Club indicadores y reclamos', () => {
         expect(container.textContent).toContain('En revisión');
         expect(container.textContent).toContain('Estamos revisando el caso.');
         expect(rpc.mock.calls.filter(([,a])=>a.p_action==='case_state')).toHaveLength(1);
+    });
+});
+
+
+describe('Higo Club production account access', () => {
+    it('lets a denied account switch back to the existing-driver login',async()=>{
+        rpc.mockResolvedValue({data:null,error:{code:'42501',message:'club_driver_required'}});
+        signOut.mockResolvedValue({error:null});
+        await render('catalog');
+        expect(container.textContent).toContain('cuenta de conductor habilitada');
+        expect(button('Cambiar cuenta')).toBeDefined();
+        await act(async()=>button('Cambiar cuenta').click());
+        expect(signOut).toHaveBeenCalledWith({scope:'local'});
+        expect(container.querySelector('section a.hc-link').getAttribute('href')).toBe('/auth?club=beneficios');
+        expect(container.textContent).toContain('cuenta Higo Driver existente');
     });
 });

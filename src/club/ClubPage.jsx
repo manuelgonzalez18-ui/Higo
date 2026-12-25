@@ -35,6 +35,8 @@ async function request(action, payload = {}) {
 
 export default function ClubPage({view}) {
     const [account, setAccount] = useState(undefined);
+    const [signingOut, setSigningOut] = useState(false);
+    const [sessionError, setSessionError] = useState('');
     useEffect(() => {
         let active = true;
         const {data} = supabase.auth.onAuthStateChange((_, session) => {
@@ -43,21 +45,34 @@ export default function ClubPage({view}) {
         return () => { active = false; data.subscription.unsubscribe(); };
     }, []);
     const target = view === 'admin' ? '/admin' : '/auth?club=' + (view === 'stores' ? 'aliados' : 'beneficios');
+    async function changeAccount() {
+        if (signingOut) return;
+        setSigningOut(true); setSessionError('');
+        try {
+            const {error} = await supabase.auth.signOut({scope:'local'});
+            if (error) throw error;
+            // Local logout only; the standard Higo login manages the session ID.
+            setAccount(null);
+        } catch { setSessionError('No se pudo cerrar esta sesión. Intenta nuevamente.'); }
+        finally { setSigningOut(false); }
+    }
     return <div className="hc-screen">
         {view === 'admin' && <AdminNav />}
         <main className="hc">
             <header className="hc-top"><h1>Higo <span>Club</span></h1>
                 {view === 'catalog' && <Link to="/higo-pay">← Higo Pay</Link>}
-                {view === 'stores' && account && <button className="quiet" onClick={() => supabase.auth.signOut()}>Cerrar sesión</button>}
+                {view !== 'admin' && account && <button className="quiet" disabled={signingOut} onClick={changeAccount}>{signingOut ? 'Cerrando sesión…' : 'Cambiar cuenta'}</button>}
             </header>
             {import.meta.env.VITE_HIGO_CLUB_PREVIEW === 'true' && (
                 <p role="note">Entorno de pruebas · Usa solo cuentas de prueba. Los canjes no tienen valor comercial.</p>
             )}
+            {sessionError && <p role="alert">{sessionError}</p>}
             {account === undefined ? <p>Verificando sesión…</p> : account
                 ? <Content key={account} view={view} />
                 : <section><h2>{view === 'stores' ? 'Portal de aliados' : 'Acceso al club'}</h2>
-                    <p>{view === 'stores' ? 'Usa la cuenta de Higo autorizada para tu sede.' : 'Inicia sesión para continuar.'}</p>
+                    <p>{view === 'stores' ? 'Usa la cuenta de Higo autorizada para tu sede.' : 'Ingresa con el correo y la contraseña de tu cuenta Higo Driver existente.'}</p>
                     <Link className="hc-link" to={target}>Iniciar sesión</Link>
+                    {view === 'catalog' && <small>Si ingresas desde otro dispositivo, Higo puede cerrar la sesión anterior. Hazlo sin un viaje en curso.</small>}
                     {view === 'catalog' && <p><Link to="/club/aliados">Soy comercio aliado</Link></p>}
                     {view === 'stores' && <p><Link to="/club">Soy conductor</Link></p>}
                 </section>}
@@ -235,3 +250,4 @@ function Validation({venue, execute}) {
         <button className="quiet" onClick={() => { setItem(null); setUncertain(false); }}>{item.confirmed ? 'Otro canje' : uncertain ? 'Volver al historial (no cobrar de nuevo)' : 'Volver sin confirmar'}</button>
     </>;
 }
+

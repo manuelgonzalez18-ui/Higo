@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminNav from '../components/AdminNav';
 import { supabase } from '../services/supabase';
@@ -11,8 +11,10 @@ import {
     setDriverApplicationStatus,
 } from '../services/adminApi';
 import { toast } from '../components/Toast';
+import { captureDriverReviewAnchor, restoreDriverReviewAnchor } from '../utils/driverReviewScroll.js';
 
 const PAGE_SIZE = 50;
+const REQUIRED_DOCS = ['profile_photo','identity','driver_license','vehicle_registration','rcv','vehicle_photo'];
 const STATUSES = [
     ['all', 'Todas'],
     ['received', 'Recibidas'],
@@ -42,6 +44,7 @@ const STATUS_META = {
 };
 
 const DOCUMENT_LABELS = {
+    profile_photo: 'Foto de perfil',
     identity: 'Cédula / identidad',
     driver_license: 'Licencia de conducir',
     vehicle_registration: 'Certificado de circulación',
@@ -80,8 +83,28 @@ export default function AdminDriverApplicationsPage() {
     const [selectedCode, setSelectedCode] = useState('');
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
+    const detailPaneRef = useRef(null);
+    const activeCodeRef = useRef('');
+    const detailRequestRef = useRef(0);
+    const reviewAnchorRef = useRef(null);
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState('');
+    const [funnel, setFunnel] = useState(null);
+    const [funnelError, setFunnelError] = useState(false);
+    const [fromDate, setFromDate] = useState('');
+    const [campaign, setCampaign] = useState('');
+    const campaignUrl = /^[a-z0-9_-]{1,48}$/.test(campaign) ? 'https://higodriver.com/?ref=' + campaign : '';
+    const loadFunnel = useCallback(async () => {
+        setFunnelError(false);
+        const {data,error} = await supabase.rpc('admin_driver_capture_funnel', {p_from: fromDate ? fromDate + 'T00:00:00-04:00' : null});
+        if(error) { setFunnel(null); setFunnelError(true); }
+        else setFunnel(data || []);
+    }, [fromDate]);
+    useEffect(() => { loadFunnel().catch(() => { setFunnel(null); setFunnelError(true); }); }, [loadFunnel]);
+    const funnelTotals = useMemo(() => (funnel || []).reduce((a,b) => {
+        for (const key of ['applications','started','submitted','approved','converted']) a[key] += Number(b[key] || 0);
+        return a;
+    }, {applications:0,started:0,submitted:0,approved:0,converted:0}), [funnel]);
 
     const load = useCallback(async ({ append = false } = {}) => {
         append ? setLoadingMore(true) : setLoading(true);
@@ -103,20 +126,51 @@ export default function AdminDriverApplicationsPage() {
         }
     }, [query, status, rows.length]);
 
-    const loadDetail = useCallback(async (applicationCode) => {
-        if (!applicationCode) return;
-        setDetailLoading(true);
+    const selectApplication = (applicationCode) => {
+        if (activeCodeRef.current === applicationCode) return;
+        activeCodeRef.current = applicationCode;
+        detailRequestRef.current += 1;
+        reviewAnchorRef.current = null;
+        setSelectedCode(applicationCode);
+    };
+
+    const loadDetail = useCallback(async (applicationCode, { preserveDocumentId = null } = {}) => {
+        if (!applicationCode || activeCodeRef.current !== applicationCode) return;
+        const requestId = ++detailRequestRef.current;
+        const inPlace = preserveDocumentId !== null && Boolean(detailPaneRef.current?.querySelector('[data-review-document-id]'));
+        const isCurrent = () => activeCodeRef.current === applicationCode && detailRequestRef.current === requestId;
+        // Only opening an expediente needs a loading placeholder. A document
+        // review must keep the existing scrollable content mounted.
+        if (!inPlace) setDetailLoading(true);
         try {
             const result = await getDriverApplication(applicationCode);
+            if (!isCurrent()) return;
+            if (inPlace) {
+                if (!result) throw new Error('No se recibió el expediente actualizado.');
+                // Capture immediately before rendering, not on click: the
+                // operator may have scrolled while the request was pending.
+                reviewAnchorRef.current = captureDriverReviewAnchor(detailPaneRef.current, preserveDocumentId);
+            }
             setDetail(result || null);
-            setReason(result?.status_reason || '');
+            if (!inPlace) setReason(result?.status_reason || '');
         } catch (error) {
-            toast.error(`No se pudo abrir la solicitud: ${error.message}`);
-            setDetail(null);
+            if (!isCurrent()) return;
+            if (inPlace) {
+                toast.error(`La revisión se guardó, pero no se pudo actualizar el expediente: ${error.message}`);
+            } else {
+                toast.error(`No se pudo abrir la solicitud: ${error.message}`);
+                setDetail(null);
+            }
         } finally {
-            setDetailLoading(false);
+            if (isCurrent()) setDetailLoading(false);
         }
     }, []);
+
+    useLayoutEffect(() => {
+        const anchor = reviewAnchorRef.current;
+        reviewAnchorRef.current = null;
+        if (anchor) restoreDriverReviewAnchor(detailPaneRef.current, anchor);
+    }, [detail]);
 
     useEffect(() => {
         const timer = setTimeout(() => load(), 300);
@@ -128,7 +182,7 @@ export default function AdminDriverApplicationsPage() {
     }, [selectedCode, loadDetail]);
 
     const refresh = async () => {
-        await load();
+        await Promise.all([load(), loadFunnel().catch(() => { setFunnel(null); setFunnelError(true); })]);
         if (selectedCode) await loadDetail(selectedCode);
     };
 
@@ -188,7 +242,7 @@ export default function AdminDriverApplicationsPage() {
                 notes: notes || '',
             });
             toast.success(reviewStatus === 'approved' ? 'Documento aprobado.' : 'Documento marcado para corrección.');
-            await loadDetail(detail.application_code);
+            await loadDetail(detail.application_code, { preserveDocumentId: document.id });
         } catch (error) {
             toast.error(error.message);
         } finally {
@@ -225,15 +279,22 @@ export default function AdminDriverApplicationsPage() {
         }
     };
 
+    const latestDocs = useMemo(() => {
+        const byType = new Map();
+        [...(detail?.documents || [])].sort((a,b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id))).forEach(d => byType.set(d.document_type,d));
+        return Array.from(byType.values());
+    }, [detail]);
     const documentSummary = useMemo(() => {
-        const docs = detail?.documents || [];
+        const docs = latestDocs;
         return {
             total: docs.length,
             approved: docs.filter((item) => item.review_status === 'approved').length,
             rejected: docs.filter((item) => item.review_status === 'rejected').length,
             pending: docs.filter((item) => item.review_status === 'pending').length,
         };
-    }, [detail]);
+    }, [latestDocs]);
+    const allRequiredApproved = REQUIRED_DOCS.every(type => latestDocs.some(doc => doc.document_type === type && doc.review_status === 'approved'));
+    const requiredReceived = REQUIRED_DOCS.filter(type => latestDocs.some(doc => doc.document_type === type && doc.review_status !== 'rejected')).length;
 
     return (
         <div className="min-h-screen bg-[#0F1014] text-white p-4 md:p-6">
@@ -250,6 +311,33 @@ export default function AdminDriverApplicationsPage() {
                         Ver drivers registrados
                     </button>
                 </div>
+
+                <section className="mb-5 p-4 md:p-5 rounded-3xl bg-[#171A23] border border-white/5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div><h2 className="font-black text-lg">Embudo de captación</h2><p className="text-xs text-gray-400">Desde la fecha indicada, incluye solicitudes de prueba si están dentro del período.</p></div>
+                        <div className="flex items-center gap-2">
+                            <label htmlFor="capture-from" className="text-sm text-gray-400">Desde</label>
+                            <input id="capture-from" type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)} className="bg-black/20 rounded-lg p-2 border border-white/10" />
+                            <button onClick={() => loadFunnel().catch(()=>setFunnelError(true))} className="rounded-lg bg-white/10 px-3 py-2 text-sm">Actualizar</button>
+                        </div>
+                    </div>
+                    {funnelError ? <p className="text-amber-300 text-sm">Las métricas no están disponibles temporalmente. Puedes seguir revisando solicitudes.</p> : !funnel ? <p className="text-gray-500">Consultando métricas…</p> : <>
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+                            {[[ 'applications','Prerregistros'],['started','Carga iniciada'],['submitted','Expedientes enviados'],['approved','Aprobadas (incluye cuentas)'],['converted','Cuentas creadas']].map(([key,label])=><div key={key} className="bg-black/20 rounded-xl p-3"><p className="text-xs text-gray-400">{label}</p><p className="text-xl font-black">{funnelTotals[key]}</p></div>)}
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="min-w-full text-left text-sm"><thead className="text-xs text-gray-400"><tr>{['Origen / campaña','Zona','Registros','Iniciados','Enviados','Aprobados','Cuentas'].map(x=><th key={x} className="px-2 py-2 font-semibold">{x}</th>)}</tr></thead><tbody>
+                            {funnel.map(row=><tr key={row.source+'|'+row.city} className="border-t border-white/5"><td className="p-2">{row.source}</td><td className="p-2">{row.city}</td><td className="p-2">{row.applications}</td><td className="p-2">{row.started}</td><td className="p-2">{row.submitted}</td><td className="p-2">{row.approved}</td><td className="p-2">{row.converted}</td></tr>)}
+                          </tbody></table>
+                          {!funnel.length && <p className="text-sm text-gray-500 p-3">No hay solicitudes en ese período.</p>}
+                        </div>
+                    </>}
+                    <div className="border-t border-white/5 pt-4 flex flex-wrap items-end gap-2">
+                        <div className="flex-1 min-w-[180px]"><label className="text-sm font-bold" htmlFor="campaign">Código de promotora o línea</label><input id="campaign" value={campaign} onChange={e=>setCampaign(e.target.value.toLowerCase().slice(0,48))} placeholder="brion-linea-01" className="mt-1 w-full bg-black/20 rounded-xl p-3 border border-white/10" /></div>
+                        <button disabled={!campaignUrl} onClick={async()=>{try{await navigator.clipboard.writeText(campaignUrl);toast.success('Enlace de captación copiado.');}catch{toast.error('Copia el enlace que aparece debajo.');}}} className="px-4 py-3 rounded-xl bg-blue-600 font-bold disabled:opacity-50">Copiar enlace</button>
+                        {campaignUrl && <p className="w-full text-blue-300 break-all text-xs">{campaignUrl}</p>}
+                    </div>
+                </section>
 
                 <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.05fr)_minmax(420px,.95fr)] gap-5 items-start">
                     <section className="bg-[#171A23] border border-white/5 rounded-3xl overflow-hidden">
@@ -272,7 +360,7 @@ export default function AdminDriverApplicationsPage() {
                         ) : (
                             <div className="divide-y divide-white/5">
                                 {rows.map((row) => (
-                                    <button key={row.application_code} onClick={() => setSelectedCode(row.application_code)}
+                                    <button key={row.application_code} onClick={() => selectApplication(row.application_code)}
                                         className={`w-full text-left p-4 hover:bg-white/[0.035] transition-colors ${selectedCode === row.application_code ? 'bg-violet-500/[0.08]' : ''}`}>
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
@@ -297,13 +385,13 @@ export default function AdminDriverApplicationsPage() {
                         {hasMore && <div className="p-4 border-t border-white/5"><button disabled={loadingMore} onClick={() => load({ append: true })} className="w-full py-3 rounded-xl bg-white/5 font-bold disabled:opacity-50">{loadingMore ? 'Cargando…' : 'Cargar más'}</button></div>}
                     </section>
 
-                    <aside className="xl:sticky xl:top-4 bg-[#171A23] border border-white/5 rounded-3xl overflow-hidden max-h-[calc(100vh-2rem)] overflow-y-auto">
+                    <aside ref={detailPaneRef} className="xl:sticky xl:top-4 bg-[#171A23] border border-white/5 rounded-3xl overflow-hidden max-h-[calc(100vh-2rem)] overflow-y-auto">
                         {!selectedCode ? (
                             <div className="p-12 text-center text-gray-500">
                                 <span className="material-symbols-outlined text-5xl text-gray-700">assignment_ind</span>
                                 <p className="mt-3">Selecciona una solicitud para administrarla.</p>
                             </div>
-                        ) : detailLoading ? (
+                        ) : detailLoading || (detail && detail.application_code !== selectedCode) ? (
                             <div className="p-12 text-center text-gray-500">Abriendo solicitud…</div>
                         ) : detail ? (
                             <div>
@@ -322,8 +410,10 @@ export default function AdminDriverApplicationsPage() {
                                     <div className="grid grid-cols-2 gap-2">
                                         <DetailField label="Correo" value={detail.email} />
                                         <DetailField label="Teléfono" value={detail.phone} />
+                                        {detail.accept_contact && /^0\d{10}$/.test(String(detail.phone_digits || '')) && <a className="text-sm font-semibold text-emerald-300 px-3 py-2 rounded-xl bg-emerald-500/10" href={'https://wa.me/58'+String(detail.phone_digits).slice(1)+'?text='+encodeURIComponent('Hola, somos Higo Driver. Puedes consultar tu solicitud y recuperar el enlace seguro en https://higodriver.com/status/. No envíes recaudos por WhatsApp.')} target="_blank" rel="noopener noreferrer">Contactar por WhatsApp</a>}
                                         <DetailField label="Cédula" value={detail.cedula} />
                                         <DetailField label="Ciudad / zona" value={detail.city} />
+                                        <DetailField label="Origen / campaña" value={detail.source} />
                                         <DetailField label="Modalidad" value={vehicleLabel(detail.vehicle_type)} />
                                         <DetailField label="Vehículo" value={`${detail.vehicle_brand || ''} ${detail.vehicle_model || ''}`.trim()} />
                                         <DetailField label="Año / color" value={`${detail.vehicle_year || '—'} · ${detail.vehicle_color || '—'}`} />
@@ -340,7 +430,7 @@ export default function AdminDriverApplicationsPage() {
                                     <div className="flex flex-wrap gap-2">
                                         {['received', 'waitlist'].includes(detail.status) && <button disabled={!!busy} onClick={() => performStatus('under_review')} className="px-4 py-2.5 rounded-xl bg-amber-500 text-black font-black text-sm disabled:opacity-50">Iniciar revisión</button>}
                                         {['received', 'under_review', 'correction_requested'].includes(detail.status) && <button disabled={!!busy} onClick={requestDocuments} className="px-4 py-2.5 rounded-xl bg-violet-600 font-black text-sm disabled:opacity-50">Solicitar requisitos</button>}
-                                        {['under_review', 'documents_submitted'].includes(detail.status) && <button disabled={!!busy} onClick={() => performStatus('approved')} className="px-4 py-2.5 rounded-xl bg-emerald-500 text-black font-black text-sm disabled:opacity-50">Aprobar solicitud</button>}
+                                        {['under_review', 'documents_submitted'].includes(detail.status) && <button disabled={!!busy || !allRequiredApproved} onClick={() => performStatus('approved')} className="px-4 py-2.5 rounded-xl bg-emerald-500 text-black font-black text-sm disabled:opacity-50">Aprobar solicitud</button>}
                                         {detail.status === 'approved' && <button disabled={!!busy} onClick={convert} className="px-4 py-2.5 rounded-xl bg-green-500 text-black font-black text-sm disabled:opacity-50">Registrar driver y enviar acceso</button>}
                                         {!['converted', 'rejected', 'waitlist'].includes(detail.status) && <button disabled={!!busy} onClick={() => performStatus('waitlist')} className="px-4 py-2.5 rounded-xl bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30 font-bold text-sm disabled:opacity-50">Lista de espera</button>}
                                         {!['converted', 'rejected'].includes(detail.status) && <button disabled={!!busy} onClick={() => performStatus('rejected')} className="px-4 py-2.5 rounded-xl bg-red-500/15 text-red-300 border border-red-500/30 font-bold text-sm disabled:opacity-50">Rechazar</button>}
@@ -348,14 +438,14 @@ export default function AdminDriverApplicationsPage() {
 
                                     <div>
                                         <div className="flex items-center justify-between mb-3">
-                                            <div><p className="text-xs uppercase tracking-wider text-gray-500 font-black">Documentos</p><p className="text-sm text-gray-400 mt-1">{documentSummary.approved} aprobados · {documentSummary.pending} pendientes · {documentSummary.rejected} rechazados</p></div>
+                                            <div><p className="text-xs uppercase tracking-wider text-gray-500 font-black">Documentos</p><p className="text-sm text-gray-400 mt-1">{requiredReceived}/6 obligatorios recibidos · {documentSummary.approved} aprobados · {documentSummary.pending} pendientes · {documentSummary.rejected} rechazados</p></div>
                                         </div>
-                                        {(detail.documents || []).length === 0 ? (
+                                        {latestDocs.length === 0 ? (
                                             <div className="rounded-2xl border border-dashed border-white/10 p-5 text-sm text-gray-500">Todavía no hay documentos cargados.</div>
                                         ) : (
                                             <div className="space-y-2">
-                                                {detail.documents.map((document) => (
-                                                    <div key={document.id} className="rounded-2xl bg-black/20 border border-white/5 p-3">
+                                                {latestDocs.map((document) => (
+                                                    <div key={document.id} data-review-document-id={document.id} className="rounded-2xl bg-black/20 border border-white/5 p-3">
                                                         <div className="flex items-start justify-between gap-3">
                                                             <div className="min-w-0">
                                                                 <p className="font-bold text-sm">{DOCUMENT_LABELS[document.document_type] || document.document_type}</p>
@@ -366,8 +456,8 @@ export default function AdminDriverApplicationsPage() {
                                                         </div>
                                                         <div className="flex flex-wrap gap-2 mt-3">
                                                             <button onClick={() => openDocument(document)} className="px-3 py-2 rounded-lg bg-white/5 text-xs font-bold">Abrir</button>
-                                                            <button disabled={busy === `document-${document.id}`} onClick={() => reviewDocument(document, 'approved')} className="px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-bold disabled:opacity-50">Aprobar</button>
-                                                            <button disabled={busy === `document-${document.id}`} onClick={() => reviewDocument(document, 'rejected')} className="px-3 py-2 rounded-lg bg-red-500/15 text-red-300 text-xs font-bold disabled:opacity-50">Solicitar corrección</button>
+                                                            <button disabled={!!busy || !['documents_submitted','correction_requested','under_review'].includes(detail.status)} onClick={() => reviewDocument(document, 'approved')} className="px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-bold disabled:opacity-50">Aprobar</button>
+                                                            <button disabled={!!busy || !['documents_submitted','correction_requested','under_review'].includes(detail.status)} onClick={() => reviewDocument(document, 'rejected')} className="px-3 py-2 rounded-lg bg-red-500/15 text-red-300 text-xs font-bold disabled:opacity-50">Solicitar corrección</button>
                                                         </div>
                                                     </div>
                                                 ))}
