@@ -1,0 +1,73 @@
+/* Passenger controls stay clear of system bars, including edge-to-edge
+ * Android WebViews that report a zero CSS safe-area inset. Mirror Driver. */
+.passenger-safe-layout {
+    --passenger-top-inset: env(safe-area-inset-top, 0px);
+    --passenger-top-gap: 16px;
+    --passenger-tracking-gap: 24px;
+    --passenger-banner-gap: 72px;
+}
+.passenger-safe-layout[data-passenger-native="true"] {
+    --passenger-top-inset: max(env(safe-area-inset-top, 0px), 44px);
+    --passenger-top-gap: 8px;
+    --passenger-tracking-gap: 8px;
+    --passenger-banner-gap: 60px;
+}
+@media (orientation: landscape) {
+    .passenger-safe-layout[data-passenger-native="true"] {
+        --passenger-top-inset: max(env(safe-area-inset-top, 0px), 28px);
+    }
+}
+.passenger-request-layout {
+    height: 100vh;
+    height: 100dvh;
+}
+.passenger-request-header {
+    padding: calc(var(--passenger-top-inset) + var(--passenger-top-gap))
+        max(12px, env(safe-area-inset-right, 0px)) 8px
+        max(12px, env(safe-area-inset-left, 0px));
+}
+.passenger-profile-button {
+    min-height: 44px;
+    min-width: 44px;
+}
+@media (max-width: 375px) {
+    .passenger-profile-button {
+        width: 44px;
+        padding-inline: 0;
+        justify-content: center;
+    }
+    .passenger-profile-label {
+        display: none;
+    }
+}
+.passenger-request-panel {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+}
+.passenger-request-bottom {
+    padding-bottom: max(32px, env(safe-area-inset-bottom, 0px));
+}
+.passenger-drawer-header {
+    padding-top: calc(var(--passenger-top-inset) + 12px);
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+}
+.passenger-drawer-footer {
+    padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+}
+.passenger-confirm-header {
+    padding: calc(var(--passenger-top-inset) + var(--passenger-tracking-gap))
+        max(16px, env(safe-area-inset-right, 0px)) 16px
+        max(16px, env(safe-area-inset-left, 0px));
+}
+.passenger-tracking-topbar {
+    top: calc(var(--passenger-top-inset) + var(--passenger-tracking-gap));
+    left: max(16px, env(safe-area-inset-left, 0px));
+    right: max(16px, env(safe-area-inset-right, 0px));
+}
+.passenger-tracking-banner {
+    top: calc(var(--passenger-top-inset) + var(--passenger-tracking-gap) + var(--passenger-banner-gap));
+    left: max(16px, env(safe-area-inset-left, 0px));
+    right: max(16px, env(safe-area-inset-right, 0px));
+}

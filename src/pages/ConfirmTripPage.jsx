@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import InteractiveMap from '../components/InteractiveMap';
+import '../styles/passengerSafeArea.css';
+import { Capacitor } from '@capacitor/core';
 import { supabase } from '../services/supabase';
 import { createClientRequestId, createRideRequest, quoteRide } from '../services/rideApi';
 import { FEATURES } from '../config/features';
@@ -299,15 +301,15 @@ export default function ConfirmTripPage() {
     };
 
     return (
-        <div className="bg-[#10141F] min-h-screen text-white flex flex-col">
+        <div data-passenger-native={Capacitor.isNativePlatform()} className="passenger-safe-layout bg-[#10141F] min-h-screen text-white flex flex-col">
             <div className="relative w-full h-[42vh] bg-[#2C2F3E] rounded-b-[40px] overflow-hidden shadow-2xl">
                 <InteractiveMap className="w-full h-full" center={pickupCoords} origin={pickupCoords} destination={dropoffCoords} markersProp={stops} />
-                <div className="absolute top-0 left-0 right-0 p-6 flex justify-between items-center bg-gradient-to-b from-black/80 to-transparent">
-                    <button onClick={() => navigate(-1)} className="w-10 h-10 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center" aria-label="Volver">
+                <div className="passenger-confirm-header absolute top-0 left-0 right-0 z-20 flex justify-between items-center gap-2 bg-gradient-to-b from-black/80 to-transparent">
+                    <button onClick={() => navigate(-1)} className="w-11 h-11 shrink-0 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center" aria-label="Volver">
                         <span className="material-symbols-outlined">arrow_back</span>
                     </button>
                     <h1 className="text-lg font-bold">{isDelivery ? 'Confirmar envío' : 'Confirmar viaje'}</h1>
-                    <div className="w-10" />
+                    <div className="w-11 shrink-0" />
                 </div>
             </div>
 
