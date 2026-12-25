@@ -15,6 +15,7 @@ const ROUTE_PERMISSIONS = [
     ['/admin/users', ['view_users']],
     ['/admin/pricing', ['manage_pricing']],
     ['/admin/zones', ['manage_zones']],
+    ['/admin/club', ['manage_promos']],
     ['/admin/promos', ['manage_promos']],
     ['/admin/disputes', ['manage_disputes']],
     ['/admin/rides', ['manage_operations']],

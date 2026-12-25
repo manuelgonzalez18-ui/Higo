@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { HashRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { clubEnabled } from './club/config';
 import AdminGuard from './components/AdminGuard';
 import ChatWidget from './components/ChatWidget';
 import SupportChatWidget from './components/SupportChatWidget';
@@ -30,6 +31,7 @@ const AdminDisputesPage       = lazy(() => import('./pages/AdminDisputesPage'));
 const AdminLoginPage          = lazy(() => import('./pages/AdminLoginPage'));
 const AdminDashboardPage      = lazy(() => import('./pages/AdminDashboardPage'));
 const AdminAnalyticsPage      = lazy(() => import('./pages/AdminAnalyticsPage'));
+const ClubPage = lazy(() => import('./club/ClubPage'));
 const AdminMunicipalRevenuePage = lazy(() => import('./pages/AdminMunicipalRevenuePage'));
 const AdminRidesPage        = lazy(() => import('./pages/AdminRidesPage'));
 const AdminZonesPage          = lazy(() => import('./pages/AdminZonesPage'));
@@ -100,7 +102,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 // gateamos a usuarios que no son pasajeros).
 const ONBOARDING_SKIP_PREFIXES = [
     '/onboarding', '/auth',
-    '/admin', '/driver',
+    '/admin', '/driver', '/club',
     '/reset-password',
 ];
 
@@ -545,6 +547,11 @@ const App = () => {
         <Route path="/driver" element={<DriverDashboard />} />
         <Route path="/driver/stats" element={<DriverStatsPage />} />
         <Route path="/driver/onboarding" element={<DriverOnboardingPage />} />
+        {clubEnabled && <>
+          <Route path="/admin/club" element={<AdminGuard><ClubPage key="admin" view="admin" /></AdminGuard>} />
+          <Route path="/club" element={<ClubPage key="catalog" view="catalog" />} />
+          <Route path="/club/aliados" element={<ClubPage key="stores" view="stores" />} />
+        </>}
         <Route path="/higo-pay" element={<HigoPayPage />} />
         <Route path="/history" element={<RideHistoryPage />} />
         <Route path="/onboarding" element={<OnboardingPage />} />

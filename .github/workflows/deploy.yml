@@ -21,6 +21,11 @@ jobs:
   web-deploy:
     name: Deploy
     runs-on: ubuntu-latest
+    # Production web only. The repo variable can disable the Club on the
+    # next web deploy without changing the APK/AAB build or existing accounts.
+    env:
+      VITE_HIGO_CLUB_ENABLED: ${{ vars.VITE_HIGO_CLUB_ENABLED || 'true' }}
+      VITE_HIGO_CLUB_PREVIEW: 'false'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -96,7 +101,18 @@ jobs:
               exit 1
             fi
           fi
+          # Fail closed rather than accidentally publish the Club against staging
+          # or an implicit fallback. The URL is a public project identifier.
+          if [[ "$VITE_HIGO_CLUB_ENABLED" == "true" ]]; then
+            if [[ "$VITE_SUPABASE_URL" != "https://yfgomicdcwifgeumqsvv.supabase.co" || "${#VITE_SUPABASE_ANON_KEY}" -lt 20 ]]; then
+              echo "::error::Higo Club requiere la URL explícita de Supabase de producción y su clave pública."
+              exit 1
+            fi
+          fi
           npm run build
+          if [[ "$VITE_HIGO_CLUB_ENABLED" == "true" ]]; then
+            find dist/assets -maxdepth 1 -name 'ClubPage-*.js' -print -quit | grep -q .
+          fi
 
       # lftp con xfer:clobber on + ftp:use-allo off para que suba cada
       # archivo con su nombre final y evite el patron .in.<file> + rename
@@ -172,6 +188,7 @@ jobs:
           set mirror:parallel-transfer-count 1;
           open -u '$FTP_USERNAME','$FTP_PASSWORD' '$FTP_SERVER';
           mirror --reverse --verbose --parallel=1 --no-perms --ignore-time --exclude-glob .ftp-deploy-sync-state.json --exclude '(^|\/)\.builds(\/|$)' ./dist/ ./;
+          put -O ./assets/ ./dist/assets/index.js;
           put -O ./ ./dist/index.html;
           put -O ./ ./dist/.htaccess;
           " || [ $attempt -ge $max ]; do
@@ -225,6 +242,32 @@ jobs:
           echo "::error::Smoke test fallo despues de 3 intentos. higoapp.com puede estar sirviendo HTML viejo o roto."
           exit 1
 
+      - name: Smoke test Higo Club production bundle
+        if: ${{ env.VITE_HIGO_CLUB_ENABLED == 'true' }}
+        run: |
+          club_js=$(find dist/assets -maxdepth 1 -name 'ClubPage-*.js' -print -quit)
+          if [ -z "$club_js" ]; then
+            echo "::error::No se encontró el chunk de Higo Club."
+            exit 1
+          fi
+          # Confirm the exact deployed club chunk and web entry match the build.
+          # This does not use driver credentials or perform a canje.
+          for file in "$club_js" dist/assets/index.js $(find dist/assets -maxdepth 1 -name 'main-*.js'); do
+            ok=false
+            for i in 1 2 3 4; do
+              if curl -fsS --max-time 30 -o /tmp/higo-club-smoke.js "https://higoapp.com/${file#dist/}?cb=$(date +%s)" && cmp -s "$file" /tmp/higo-club-smoke.js; then
+                ok=true
+                break
+              fi
+              sleep 8
+            done
+            if [[ "$ok" != "true" ]]; then
+              echo "::error::El archivo ${file#dist/} no coincide con la compilación."
+              exit 1
+            fi
+          done
+          echo "Higo Club: archivos exactos verificados en higoapp.com."
+
       # higodriver.com vive en un hosting Hostinger separado (FTP user
       # u841591024.higodriver.com, path public_html). Subimos ./higodriver/
       # entero, no solo el .php — incluye también el index.html del landing.
@@ -274,3 +317,4 @@ jobs:
             echo "::error::lftp higodriver mirror falló después de $max intentos."
             exit 1
           fi
+

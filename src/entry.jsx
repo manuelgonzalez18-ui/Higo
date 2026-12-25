@@ -1,3 +1,8 @@
+import { clubEnabled } from './club/config';
+import { clubEntry } from './club/entry.mjs';
+
+const dest = clubEntry(window.location, clubEnabled, import.meta.env.VITE_HIGO_CLUB_PREVIEW === 'true');
+if (dest) window.history.replaceState(window.history.state, '', dest);
 const route = window.location.hash.split('?')[0];
 
 const showBootError = (error) => {

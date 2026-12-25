@@ -1,7 +1,9 @@
 
 import React, { useState } from 'react';
 import { supabase, withNetworkRetry } from '../services/supabase';
-import { useNavigate } from 'react-router-dom';
+import { clubEnabled } from '../club/config';
+import { clubLoginDestination } from '../club/entry.mjs';
+import { useLocation, useNavigate } from 'react-router-dom';
 import LegalConsentText from '../components/LegalConsentText';
 import { friendlyError } from '../utils/friendlyError';
 import { withTimeout, withRetry } from '../utils/withTimeout';
@@ -65,6 +67,9 @@ const AuthPage = () => {
     const [resetEmail, setResetEmail] = useState('');
     const [resetSending, setResetSending] = useState(false);
     const navigate = useNavigate();
+    const clubTarget = new URLSearchParams(useLocation().search).get('club');
+    const clubRoute = clubLoginDestination(clubEnabled, clubTarget);
+    const loginMode = isLogin || Boolean(clubRoute);
 
     const handlePasswordReset = async (e) => {
         e.preventDefault();
@@ -95,7 +100,7 @@ const AuthPage = () => {
         setDebugDetail('');
 
         try {
-            if (isLogin) {
+            if (loginMode) {
                 // Login
                 // La conexión a Supabase desde algunas redes es intermitente
                 // ("Failed to fetch"). withRetry reintenta 3 veces ante errores
@@ -182,7 +187,12 @@ const AuthPage = () => {
                     console.warn('[AuthPage] register_referral falló (no bloquea el login):', refErr);
                 }
 
-                if (role === 'driver') {
+                // A network failure reading the profile must not redirect a driver
+                // who entered through the Club to the passenger home. The Club RPC
+                // decides authorization; this route never grants driver privileges.
+                if (clubRoute) {
+                    navigate(clubRoute, { replace: true });
+                } else if (role === 'driver') {
                     navigate('/driver');
                 } else {
                     navigate('/'); // Default to passenger
@@ -258,7 +268,7 @@ const AuthPage = () => {
             // H5.3 — mensaje friendly en español + reporte interno con
             // el original. setMessage(error.message) filtraba strings
             // crudas de Supabase (ej. constraint names).
-            setMessage(friendlyError(error, 'No se pudo completar la operación. Probá de nuevo.', { source: 'AuthPage.handleAuth', isLogin }));
+            setMessage(friendlyError(error, 'No se pudo completar la operación. Probá de nuevo.', { source: 'AuthPage.handleAuth', isLogin: loginMode }));
             // Detalle crudo visible (nombre + mensaje + status si hay) para
             // diagnosticar fallas de login en dispositivos sin depuración USB.
             const parts = [error?.name, error?.status && `HTTP ${error.status}`, error?.message]
@@ -278,17 +288,18 @@ const AuthPage = () => {
                     <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-blue-600 dark:text-blue-400">Tecnología en movilidad</span>
                 </div>
                 <h2 className="mt-7 text-center text-2xl font-bold text-gray-900 dark:text-white">
-                    {isLogin ? 'Bienvenido de vuelta' : 'Creá tu cuenta'}
+                    {clubRoute ? (clubTarget === 'beneficios' ? 'Higo Club · Conductores' : 'Higo Club · Aliados') : loginMode ? 'Bienvenido de vuelta' : 'Creá tu cuenta'}
                 </h2>
                 <p className="mt-1 text-center text-sm text-gray-500 dark:text-gray-400">
-                    {isLogin ? 'Iniciá sesión para continuar' : 'Es rápido y solo toma un minuto'}
+                    {clubRoute ? (clubTarget === 'beneficios' ? 'Ingresa con el correo y la contraseña de tu cuenta Higo Driver.' : 'Ingresa con la cuenta Higo autorizada para tu sede.') : loginMode ? 'Iniciá sesión para continuar' : 'Es rápido y solo toma un minuto'}
                 </p>
+                {clubRoute && <p role="note" className="mt-3 px-6 text-center text-xs text-gray-600 dark:text-gray-300">Higo utiliza una sesión por cuenta. Si ingresas desde otro dispositivo, la sesión anterior puede cerrarse. Hazlo cuando no estés atendiendo un viaje.</p>}
             </div>
 
             <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
                 <div className="bg-white dark:bg-[#0f1a3a] py-8 px-4 shadow sm:rounded-lg sm:px-10 border border-gray-200 dark:border-gray-700">
                     <form className="space-y-6" onSubmit={handleAuth}>
-                        {!isLogin && (
+                        {!loginMode && (
                             <>
                                 <div>
                                     <label htmlFor="fullName" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
@@ -379,7 +390,7 @@ const AuthPage = () => {
                             </div>
                         </div>
 
-                        {!isLogin && (
+                        {!loginMode && (
                             <div>
                                 <label htmlFor="referral" className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                                     Código de referido <span className="text-gray-400 font-normal">(opcional)</span>
@@ -415,10 +426,10 @@ const AuthPage = () => {
                                 disabled={loading}
                                 className="w-full flex justify-center py-3 px-4 rounded-xl text-base font-bold text-white bg-[#2563EB] hover:bg-[#1d4fd7] shadow-lg shadow-blue-600/25 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 transition-colors"
                             >
-                                {loading ? 'Procesando...' : (isLogin ? 'Iniciar Sesión' : 'Registrarse')}
+                                {loading ? 'Procesando...' : (loginMode ? 'Iniciar Sesión' : 'Registrarse')}
                             </button>
                             {/* H3.2 — link de password reset, visible solo en modo login */}
-                            {isLogin && (
+                            {loginMode && (
                                 <div className="mt-3 text-center">
                                     <button
                                         type="button"
@@ -430,7 +441,7 @@ const AuthPage = () => {
                                 </div>
                             )}
                             <LegalConsentText
-                                actionLabel={isLogin ? 'Iniciar Sesión' : 'Registrarse'}
+                                actionLabel={loginMode ? 'Iniciar Sesión' : 'Registrarse'}
                                 className="mt-4"
                             />
                         </div>
@@ -487,7 +498,7 @@ const AuthPage = () => {
                         </div>
                     )}
 
-                    <div className="mt-6">
+                    {!clubRoute && <div className="mt-6">
                         <div className="relative">
                             <div className="absolute inset-0 flex items-center">
                                 <div className="w-full border-t border-gray-300 dark:border-gray-600" />
@@ -500,14 +511,14 @@ const AuthPage = () => {
                         </div>
 
                         <div className="mt-6">
-                            <button
+                            <button type="button"
                                 onClick={() => setIsLogin(!isLogin)}
                                 className="w-full flex justify-center py-2 px-4 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-[#16224a] hover:bg-gray-50 dark:hover:bg-[#0A1330]"
                             >
                                 {isLogin ? 'Crear nueva cuenta' : 'Iniciar sesión en cuenta existente'}
                             </button>
                         </div>
-                    </div>
+                    </div>}
                 </div>
             </div>
         </div>
@@ -515,3 +526,4 @@ const AuthPage = () => {
 };
 
 export default AuthPage;
+
