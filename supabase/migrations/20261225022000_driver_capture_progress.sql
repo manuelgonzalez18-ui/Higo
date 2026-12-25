@@ -142,7 +142,7 @@ $$;
 -- No secrets/document URLs/PII leave this aggregate. Reuse the existing admin permission.
 create or replace function public.admin_driver_capture_funnel(p_from timestamptz default null)
 returns table(source text,city text,applications bigint,started bigint,submitted bigint,approved bigint,converted bigint)
-language plpgsql stable security definer set search_path=public,pg_temp as $$
+language plpgsql stable security invoker set search_path=public,pg_temp as $
 begin
   perform public.higo_assert_admin('manage_drivers');
   return query select
