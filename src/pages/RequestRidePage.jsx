@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import LocationInput from '../components/LocationInput';
 import InteractiveMap from '../components/InteractiveMap';
+import '../styles/passengerSafeArea.css';
+import { Capacitor } from '@capacitor/core';
 import { supabase } from '../services/supabase';
 import { readSessionProfile } from '../utils/sessionProfile.mjs';
 import { quoteRide } from '../services/rideApi';
@@ -345,7 +347,7 @@ const RequestRidePage = ({ currentUser = null }) => {
     };
 
     return (
-        <div className="h-screen w-full relative bg-[#020617] text-white overflow-hidden font-sans">
+        <div data-passenger-native={Capacitor.isNativePlatform()} className="passenger-safe-layout passenger-request-layout w-full relative bg-[#020617] text-white overflow-hidden font-sans">
 
             {/* BACKGROUND MAP */}
             <div className="absolute inset-0 z-0">
@@ -365,36 +367,34 @@ const RequestRidePage = ({ currentUser = null }) => {
                 <div className="absolute inset-x-0 top-0 h-40 bg-gradient-to-b from-black/90 via-black/50 to-transparent pointer-events-none"></div>
             </div>
 
-            {/* HEADER - Transparent */}
-            {/* z-40 > z-30 del <main>: header y main son hermanos con position
-                absolute, así que el z-index del header DEBE superar al del main
-                o todo el header (incl. "Iniciar Sesión") queda tapado por las
-                tarjetas de servicio. pointer-events-none deja pasar el tap por
-                la zona transparente del medio; los grupos hijos lo re-activan. */}
-            <header className="absolute top-0 left-0 right-0 z-40 px-6 py-4 flex items-center justify-between pointer-events-none">
+            {/* Header occupies its own safe-area space; the bottom panel can scroll
+                on short screens without covering controls. Map touches pass through. */}
+            <div className="absolute inset-0 z-30 flex flex-col pointer-events-none">
+            <header className="passenger-request-header relative shrink-0 z-40 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Header / Back Button / Service Title */}
-                <div className="flex items-center gap-4 relative z-10 pointer-events-auto">
+                <div className="flex items-center gap-2 flex-1 min-w-0 relative z-10 pointer-events-auto">
                     {/* Back logic: If selecting service, back to null? Or back to home? */}
                     {/* If in main flow, back to service selection if needed */}
                     <button
                         onClick={() => serviceType ? setServiceType(null) : navigate('/')}
-                        className="w-10 h-10 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg active:scale-95 transition-transform"
+                        aria-label="Volver"
+                        className="w-11 h-11 shrink-0 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg active:scale-95 transition-transform"
                     >
                         <span className="material-symbols-outlined text-white">arrow_back</span>
                     </button>
                     <div className="flex flex-col">
-                        <h1 className="text-xl font-bold text-white">
+                        <h1 className="text-[17px] sm:text-xl leading-tight font-bold text-white break-words">
                             {serviceType === 'delivery' ? 'Higo Envíos' : 'Solicitar Viaje'}
                         </h1>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 relative z-30 pointer-events-auto">
+                <div className="flex items-center gap-1.5 shrink-0 relative z-30 pointer-events-auto">
                 {/* Botón Menú: abre drawer lateral con links (incluida sección Legal) */}
                 <button
                     onClick={() => setShowDrawer(true)}
                     title="Menú"
-                    className="w-10 h-10 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg hover:bg-[#252A3A] active:scale-95 transition"
+                    className="w-11 h-11 shrink-0 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg hover:bg-[#252A3A] active:scale-95 transition"
                 >
                     <span className="material-symbols-outlined text-white text-[20px]">menu</span>
                 </button>
@@ -403,27 +403,27 @@ const RequestRidePage = ({ currentUser = null }) => {
                     <button
                         onClick={() => navigate('/history')}
                         title="Mis viajes"
-                        className="w-10 h-10 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg hover:bg-[#252A3A] active:scale-95 transition"
+                        className="w-11 h-11 shrink-0 rounded-full bg-[#1A1F2E]/80 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-lg hover:bg-[#252A3A] active:scale-95 transition"
                     >
                         <span className="material-symbols-outlined text-white text-[20px]">history</span>
                     </button>
                 )}
                 {/* Profile Pill */}
-                <div onClick={handleProfileClick} className="bg-[#1A1F2E]/80 backdrop-blur-md rounded-full pl-1 pr-4 py-1 flex items-center gap-2 border border-white/10 shadow-lg cursor-pointer hover:bg-[#252A3A] transition-colors max-w-[60%]">
+                <button type="button" onClick={handleProfileClick} aria-label={currentUser ? "Mi Perfil" : "Iniciar Sesión"} className="passenger-profile-button bg-[#1A1F2E]/80 backdrop-blur-md rounded-full pl-1 pr-3 py-1 flex items-center gap-1.5 border border-white/10 shadow-lg hover:bg-[#252A3A] transition-colors">
                     <div className="w-8 h-8 rounded-full bg-blue-600 p-[1px] flex-shrink-0">
                         <div className="w-full h-full rounded-full bg-black/50 overflow-hidden">
                             <img src={currentUser ? `https://ui-avatars.com/api/?name=${currentUser.email}&background=random` : "https://picsum.photos/100"} className="w-full h-full object-cover" alt="Profile" />
                         </div>
                     </div>
-                    <span className="font-bold text-sm truncate">{currentUser ? "Mi Perfil" : "Iniciar Sesión"}</span>
-                </div>
+                    <span className="passenger-profile-label font-bold text-sm whitespace-nowrap">{currentUser ? "Mi Perfil" : "Iniciar Sesión"}</span>
+                </button>
                 </div>
             </header>
 
             {/* MAIN CONTENT - Floating Bottom Panel */}
-            <main ref={serviceCardRef} className="absolute bottom-0 left-0 right-0 z-30 flex flex-col items-center pb-8 px-4 sm:px-0 pointer-events-none">
+            <main ref={serviceCardRef} className="passenger-request-bottom relative mt-auto w-full min-h-0 z-30 flex flex-col items-center px-4 sm:px-0 pointer-events-none">
 
-                <div className="w-full max-w-md pointer-events-auto">
+                <div className="passenger-request-panel w-full max-w-md pointer-events-auto">
                     {!withinCoverage && (
                         <div className="mb-3 bg-amber-500/10 border border-amber-500/40 rounded-2xl px-4 py-3 flex items-center gap-3 text-amber-300 text-sm">
                             <span className="material-symbols-outlined text-amber-400 text-base shrink-0">location_off</span>
@@ -550,6 +550,7 @@ const RequestRidePage = ({ currentUser = null }) => {
                     )}
                 </div>
             </main>
+            </div>
 
             {/* CONFIRM STOP BOTTOM SHEET */}
             {
@@ -631,7 +632,7 @@ const RequestRidePage = ({ currentUser = null }) => {
                         className="absolute left-0 top-0 bottom-0 w-[85%] max-w-sm bg-[#0a101f] border-r border-white/10 shadow-2xl flex flex-col animate-in slide-in-from-left duration-200"
                     >
                         {/* Header del drawer */}
-                        <div className="p-5 border-b border-white/5 flex items-center gap-3">
+                        <div className="passenger-drawer-header p-5 shrink-0 border-b border-white/5 flex items-center gap-3">
                             {currentUser ? (
                                 <>
                                     <div className="w-12 h-12 rounded-full bg-blue-600 p-[1px]">
@@ -666,7 +667,7 @@ const RequestRidePage = ({ currentUser = null }) => {
                             )}
                             <button
                                 onClick={closeDrawer}
-                                className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center"
+                                className="w-11 h-11 shrink-0 rounded-full bg-white/5 flex items-center justify-center"
                                 aria-label="Cerrar"
                             >
                                 <span className="material-symbols-outlined text-white text-base">close</span>
@@ -735,7 +736,7 @@ const RequestRidePage = ({ currentUser = null }) => {
                         </nav>
 
                         {/* Footer */}
-                        <div className="p-5 border-t border-white/5">
+                        <div className="passenger-drawer-footer p-5 shrink-0 border-t border-white/5">
                             <p className="text-[10px] text-gray-600 leading-relaxed">
                                 Higo Inc. · Higo C.A. · Plataforma de intermediación tecnológica.
                                 <br />v2026-05-19
