@@ -2,6 +2,7 @@
 // Leave explicit routes and Supabase's authentication fragments untouched.
 export function clubEntry({ hostname, pathname, hash, search }, enabled, preview) {
     if (!enabled || (hash && hash !== '#/')) return null;
+    if (isClubBrowserPortal({ hostname, pathname })) return '/club/' + search + '#/club';
     const clubHost = hostname === 'club.higoapp.com';
     if (!clubHost && !(preview && hostname.endsWith('.vercel.app'))) return null;
     const path = pathname.replace(/\/$/, '');
@@ -24,4 +25,16 @@ export function clubLoginDestination(enabled, target) {
 export function isClubRouteHash(hash) {
     const path = (hash || '').split('?')[0];
     return path === '#/club' || path.startsWith('#/club/');
+}
+
+// Only this path on the existing corporate driver website serves a browser-only
+// portal. Android's installed App Links match higoapp.com, not higodriver.com.
+export function isClubBrowserPortal({ hostname, pathname }) {
+    return (hostname === 'higodriver.com' || hostname === 'www.higodriver.com')
+        && (pathname === '/club' || pathname === '/club/');
+}
+
+export function clubAuthHash(hash) {
+    const path = (hash || '').split('?')[0];
+    return path === '#/club/aliados' ? '#/auth?club=aliados' : '#/auth?club=beneficios';
 }

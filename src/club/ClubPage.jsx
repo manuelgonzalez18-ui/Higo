@@ -7,6 +7,13 @@ import ReceiptLookup from './ReceiptLookup';
 import { DriverActivity, VenueInsights } from './ClubInsights';
 import { day, local, money, reasonFor, unavailable, vehicles, kinds } from './rules.mjs';
 import './club.css';
+import { isClubBrowserPortal } from './entry.mjs';
+
+function HigoPayLink({children}) {
+    return isClubBrowserPortal(window.location)
+        ? <a href="https://higoapp.com/#/higo-pay">{children}</a>
+        : <Link to="/higo-pay">{children}</Link>;
+}
 
 async function request(action, payload = {}) {
     const controller = new AbortController();
@@ -60,7 +67,7 @@ export default function ClubPage({view}) {
         {view === 'admin' && <AdminNav />}
         <main className="hc">
             <header className="hc-top"><h1>Higo <span>Club</span></h1>
-                {view === 'catalog' && <Link to="/higo-pay">← Higo Pay</Link>}
+                {view === 'catalog' && <HigoPayLink>← Higo Pay</HigoPayLink>}
                 {view !== 'admin' && account && <button className="quiet" disabled={signingOut} onClick={changeAccount}>{signingOut ? 'Cerrando sesión…' : 'Cambiar cuenta'}</button>}
             </header>
             {import.meta.env.VITE_HIGO_CLUB_PREVIEW === 'true' && (
@@ -144,7 +151,7 @@ function Catalog({data, execute}) {
             <p>{vehicles[data.vehicle]} · {data.paid ? 'Membresía pagada' : data.eligible ? 'Acceso a descuentos' : 'Solo consulta'}</p>
             <strong>{money(data.savings)}</strong>
             <div>Ahorro en canjes confirmados</div>
-            {!data.eligible && <Link to="/higo-pay">Renovar en Higo Pay →</Link>}
+            {!data.eligible && <HigoPayLink>Renovar en Higo Pay →</HigoPayLink>}
         </section>
         <label>Municipio<select value={city} onChange={e => setCity(e.target.value)}>
             <option value="">Toda la red</option>
