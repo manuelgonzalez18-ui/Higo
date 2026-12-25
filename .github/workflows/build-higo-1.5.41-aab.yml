@@ -79,6 +79,7 @@ jobs:
         run: |
           npm run check:migrations
           npm run test:run
+          npx vitest run tests/passengerSafeArea.test.js
           node --test tests/androidAssetUpdateRegression.test.mjs tests/passengerVehicleMarkersRegression.test.mjs
           node --test tests/pricingLocation.test.mjs
           node --test tests/navigationRouteRecoveryRegression.test.mjs tests/passengerPaymentCopyRegression.test.mjs
