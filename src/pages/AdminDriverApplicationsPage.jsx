@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminNav from '../components/AdminNav';
 import { supabase } from '../services/supabase';
@@ -11,6 +11,7 @@ import {
     setDriverApplicationStatus,
 } from '../services/adminApi';
 import { toast } from '../components/Toast';
+import { captureDriverReviewAnchor, restoreDriverReviewAnchor } from '../utils/driverReviewScroll.js';
 
 const PAGE_SIZE = 50;
 const REQUIRED_DOCS = ['profile_photo','identity','driver_license','vehicle_registration','rcv','vehicle_photo'];
@@ -82,6 +83,10 @@ export default function AdminDriverApplicationsPage() {
     const [selectedCode, setSelectedCode] = useState('');
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
+    const detailPaneRef = useRef(null);
+    const activeCodeRef = useRef('');
+    const detailRequestRef = useRef(0);
+    const reviewAnchorRef = useRef(null);
     const [reason, setReason] = useState('');
     const [busy, setBusy] = useState('');
     const [funnel, setFunnel] = useState(null);
@@ -121,20 +126,51 @@ export default function AdminDriverApplicationsPage() {
         }
     }, [query, status, rows.length]);
 
-    const loadDetail = useCallback(async (applicationCode) => {
-        if (!applicationCode) return;
-        setDetailLoading(true);
+    const selectApplication = (applicationCode) => {
+        if (activeCodeRef.current === applicationCode) return;
+        activeCodeRef.current = applicationCode;
+        detailRequestRef.current += 1;
+        reviewAnchorRef.current = null;
+        setSelectedCode(applicationCode);
+    };
+
+    const loadDetail = useCallback(async (applicationCode, { preserveDocumentId = null } = {}) => {
+        if (!applicationCode || activeCodeRef.current !== applicationCode) return;
+        const requestId = ++detailRequestRef.current;
+        const inPlace = preserveDocumentId !== null && Boolean(detailPaneRef.current?.querySelector('[data-review-document-id]'));
+        const isCurrent = () => activeCodeRef.current === applicationCode && detailRequestRef.current === requestId;
+        // Only opening an expediente needs a loading placeholder. A document
+        // review must keep the existing scrollable content mounted.
+        if (!inPlace) setDetailLoading(true);
         try {
             const result = await getDriverApplication(applicationCode);
+            if (!isCurrent()) return;
+            if (inPlace) {
+                if (!result) throw new Error('No se recibió el expediente actualizado.');
+                // Capture immediately before rendering, not on click: the
+                // operator may have scrolled while the request was pending.
+                reviewAnchorRef.current = captureDriverReviewAnchor(detailPaneRef.current, preserveDocumentId);
+            }
             setDetail(result || null);
-            setReason(result?.status_reason || '');
+            if (!inPlace) setReason(result?.status_reason || '');
         } catch (error) {
-            toast.error(`No se pudo abrir la solicitud: ${error.message}`);
-            setDetail(null);
+            if (!isCurrent()) return;
+            if (inPlace) {
+                toast.error(`La revisión se guardó, pero no se pudo actualizar el expediente: ${error.message}`);
+            } else {
+                toast.error(`No se pudo abrir la solicitud: ${error.message}`);
+                setDetail(null);
+            }
         } finally {
-            setDetailLoading(false);
+            if (isCurrent()) setDetailLoading(false);
         }
     }, []);
+
+    useLayoutEffect(() => {
+        const anchor = reviewAnchorRef.current;
+        reviewAnchorRef.current = null;
+        if (anchor) restoreDriverReviewAnchor(detailPaneRef.current, anchor);
+    }, [detail]);
 
     useEffect(() => {
         const timer = setTimeout(() => load(), 300);
@@ -206,7 +242,7 @@ export default function AdminDriverApplicationsPage() {
                 notes: notes || '',
             });
             toast.success(reviewStatus === 'approved' ? 'Documento aprobado.' : 'Documento marcado para corrección.');
-            await loadDetail(detail.application_code);
+            await loadDetail(detail.application_code, { preserveDocumentId: document.id });
         } catch (error) {
             toast.error(error.message);
         } finally {
@@ -324,7 +360,7 @@ export default function AdminDriverApplicationsPage() {
                         ) : (
                             <div className="divide-y divide-white/5">
                                 {rows.map((row) => (
-                                    <button key={row.application_code} onClick={() => setSelectedCode(row.application_code)}
+                                    <button key={row.application_code} onClick={() => selectApplication(row.application_code)}
                                         className={`w-full text-left p-4 hover:bg-white/[0.035] transition-colors ${selectedCode === row.application_code ? 'bg-violet-500/[0.08]' : ''}`}>
                                         <div className="flex items-start justify-between gap-3">
                                             <div className="min-w-0">
@@ -349,13 +385,13 @@ export default function AdminDriverApplicationsPage() {
                         {hasMore && <div className="p-4 border-t border-white/5"><button disabled={loadingMore} onClick={() => load({ append: true })} className="w-full py-3 rounded-xl bg-white/5 font-bold disabled:opacity-50">{loadingMore ? 'Cargando…' : 'Cargar más'}</button></div>}
                     </section>
 
-                    <aside className="xl:sticky xl:top-4 bg-[#171A23] border border-white/5 rounded-3xl overflow-hidden max-h-[calc(100vh-2rem)] overflow-y-auto">
+                    <aside ref={detailPaneRef} className="xl:sticky xl:top-4 bg-[#171A23] border border-white/5 rounded-3xl overflow-hidden max-h-[calc(100vh-2rem)] overflow-y-auto">
                         {!selectedCode ? (
                             <div className="p-12 text-center text-gray-500">
                                 <span className="material-symbols-outlined text-5xl text-gray-700">assignment_ind</span>
                                 <p className="mt-3">Selecciona una solicitud para administrarla.</p>
                             </div>
-                        ) : detailLoading ? (
+                        ) : detailLoading || (detail && detail.application_code !== selectedCode) ? (
                             <div className="p-12 text-center text-gray-500">Abriendo solicitud…</div>
                         ) : detail ? (
                             <div>
@@ -409,7 +445,7 @@ export default function AdminDriverApplicationsPage() {
                                         ) : (
                                             <div className="space-y-2">
                                                 {latestDocs.map((document) => (
-                                                    <div key={document.id} className="rounded-2xl bg-black/20 border border-white/5 p-3">
+                                                    <div key={document.id} data-review-document-id={document.id} className="rounded-2xl bg-black/20 border border-white/5 p-3">
                                                         <div className="flex items-start justify-between gap-3">
                                                             <div className="min-w-0">
                                                                 <p className="font-bold text-sm">{DOCUMENT_LABELS[document.document_type] || document.document_type}</p>
