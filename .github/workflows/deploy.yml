@@ -114,6 +114,18 @@ jobs:
             find dist/assets -maxdepth 1 -name 'ClubPage-*.js' -print -quit | grep -q .
           fi
 
+      - name: Prepare browser-only Higo Club
+        run: |
+          mkdir -p higodriver/club
+          cp -a dist/assets higodriver/club/
+          cp dist/index.html dist/higo-icon.svg higodriver/club/
+          sed -i 's|href="/higo-icon.svg"|href="./higo-icon.svg"|;s|<title>[^<]*</title>|<title>Higo Club</title>|' higodriver/club/index.html
+          test -f higodriver/club/assets/index.js
+          test -f higodriver/club/.htaccess
+          if [[ "$VITE_HIGO_CLUB_ENABLED" == "true" ]]; then
+            find higodriver/club/assets -maxdepth 1 -name 'clubBrowserEntry-*.js' -print -quit | grep -q .
+          fi
+
       # lftp con xfer:clobber on + ftp:use-allo off para que suba cada
       # archivo con su nombre final y evite el patron .in.<file> + rename
       # que Hostinger rompe (su antivirus/sync quita dotfiles antes del
@@ -291,6 +303,10 @@ jobs:
             echo "::warning::HIGODRIVER_FTP_PASSWORD no está configurado — skipeando deploy de higodriver.com. Agregalo en Settings > Secrets para habilitar."
             exit 0
           fi
+          club_puts=""
+          if [ -f higodriver/club/assets/index.js ]; then
+            club_puts="put -O ./club/assets/ ./higodriver/club/assets/index.js; put -O ./club/ ./higodriver/club/.htaccess; put -O ./club/ ./higodriver/club/index.html;"
+          fi
           attempt=0
           max=3
           until lftp -c "
@@ -308,6 +324,7 @@ jobs:
           set mirror:parallel-transfer-count 1;
           open -u '$HIGODRIVER_FTP_USERNAME','$HIGODRIVER_FTP_PASSWORD' '$HIGODRIVER_FTP_SERVER';
           mirror --reverse --verbose --parallel=1 --no-perms --ignore-time --exclude-glob .ftp-deploy-sync-state.json --exclude '(^|\/)\.builds(\/|$)' ./higodriver/ ./;
+          $club_puts
           " || [ $attempt -ge $max ]; do
             attempt=$((attempt + 1))
             echo "::warning::lftp higodriver mirror falló (intento $attempt/$max). Reintentando en 15s..."
@@ -318,3 +335,22 @@ jobs:
             exit 1
           fi
 
+
+      - name: Smoke test browser-only Higo Club
+        if: ${{ env.VITE_HIGO_CLUB_ENABLED == 'true' }}
+        run: |
+          for file in higodriver/club/index.html higodriver/club/assets/index.js $(find higodriver/club/assets -maxdepth 1 \( -name 'clubBrowserEntry-*.js' -o -name 'ClubPage-*.js' -o -name 'AuthPage-*.js' \)); do
+            ok=false
+            for i in 1 2 3 4; do
+              if curl -fsSL --max-time 30 -o /tmp/club-browser-smoke "https://higodriver.com/${file#higodriver/}?cb=$(date +%s)" && cmp -s "$file" /tmp/club-browser-smoke; then
+                ok=true
+                break
+              fi
+              sleep 8
+            done
+            if [[ "$ok" != "true" ]]; then
+              echo "::error::No coincide el archivo público del Club: ${file#higodriver/}"
+              exit 1
+            fi
+          done
+          echo "Higo Club web verificado en higodriver.com/club/."

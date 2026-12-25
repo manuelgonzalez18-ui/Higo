@@ -2,7 +2,7 @@
 import React, { useState } from 'react';
 import { supabase, withNetworkRetry } from '../services/supabase';
 import { clubEnabled } from '../club/config';
-import { clubLoginDestination } from '../club/entry.mjs';
+import { clubLoginDestination, isClubBrowserPortal } from '../club/entry.mjs';
 import { useLocation, useNavigate } from 'react-router-dom';
 import LegalConsentText from '../components/LegalConsentText';
 import { friendlyError } from '../utils/friendlyError';
@@ -79,7 +79,7 @@ const AuthPage = () => {
             // No leak de existencia: Supabase devuelve OK aunque el email
             // no exista. Mostramos siempre el mismo mensaje neutral.
             await withTimeout(supabase.auth.resetPasswordForEmail(resetEmail.trim().toLowerCase(), {
-                redirectTo: `${window.location.origin}/#/reset-password`,
+                redirectTo: `${isClubBrowserPortal(window.location) ? 'https://higoapp.com' : window.location.origin}/#/reset-password`,
             }));
             setMessage('Si el email existe en nuestro sistema, te enviamos un enlace para restablecer tu clave. Revisá tu bandeja de entrada (y spam).');
             setShowResetModal(false);
@@ -283,7 +283,7 @@ const AuthPage = () => {
         <div className="min-h-screen bg-gray-50 dark:bg-gradient-to-b dark:from-[#0A1330] dark:to-[#0d1836] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
             <div className="sm:mx-auto sm:w-full sm:max-w-md">
                 <div className="flex flex-col items-center">
-                    <img src="/higo-icon.svg" alt="Higo" className="w-16 h-16 rounded-2xl shadow-lg" />
+                    <img src={isClubBrowserPortal(window.location) ? '/club/higo-icon.svg' : '/higo-icon.svg'} alt="Higo" className="w-16 h-16 rounded-2xl shadow-lg" />
                     <span className="mt-3 text-2xl font-extrabold tracking-tight text-gray-900 dark:text-white">Higo</span>
                     <span className="text-[11px] font-semibold uppercase tracking-[0.2em] text-blue-600 dark:text-blue-400">Tecnología en movilidad</span>
                 </div>

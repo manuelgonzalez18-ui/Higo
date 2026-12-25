@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { clubEntry, clubLoginDestination } from '../src/club/entry.mjs';
+import { clubEntry, clubLoginDestination, isClubBrowserPortal, clubAuthHash } from '../src/club/entry.mjs';
 import { cents, money, unavailable, normalizeOffer, reasonFor } from '../src/club/rules.mjs';
 
 const offer = {kind:'wash', vehicles:['moto'], car:'10', moto:'5,00', rate:'20', capacity:'2', starts:'2026-12-01', ends:'2026-12-31', remaining:1};
@@ -140,4 +140,28 @@ test('production web enables the club via a kill switch and checks the explicit 
     assert.match(workflow,/VITE_HIGO_CLUB_PREVIEW: 'false'/);
     assert.match(workflow,/https:\/\/yfgomicdcwifgeumqsvv\.supabase\.co/);
     assert.match(workflow,/Smoke test Higo Club production bundle/);
+});
+
+test('browser-only Club portal preserves its path and excludes the landing and spoofed domains', () => {
+    const url = path => new URL(path, 'https://higodriver.com');
+    assert.equal(clubEntry(url('/club/'), true, false), '/club/#/club');
+    assert.equal(clubEntry(url('/club?source=qr'), true, false), '/club/?source=qr#/club');
+    assert.equal(clubEntry(url('/club/#/auth?club=aliados'), true, false), null);
+    assert.equal(clubEntry(url('/club/'), false, false), null);
+    assert.equal(isClubBrowserPortal(url('/')), false);
+    assert.equal(isClubBrowserPortal(url('/clubhouse/')), false);
+    assert.equal(isClubBrowserPortal(new URL('https://www.higodriver.com/club/')), true);
+    assert.equal(isClubBrowserPortal(new URL('https://higodriver.com.attacker.invalid/club/')), false);
+    assert.equal(isClubBrowserPortal(new URL('https://higoapp.com/club/')), false);
+    assert.equal(clubAuthHash('#/club/aliados?source=qr'), '#/auth?club=aliados');
+    assert.equal(clubAuthHash('#/club'), '#/auth?club=beneficios');
+});
+test('dedicated Club bootstrap reuses session enforcement without loading mobility recovery or push', () => {
+    const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    assert.match(read('src/entry.jsx'),/isClubBrowserPortal\(window.location\)/);
+    assert.match(read('src/club/ClubBrowserApp.jsx'),/useHigoSessionWatcher\(\{clubOnly:true\}\)/);
+    const browser = read('src/club/clubBrowserEntry.jsx') + read('src/club/ClubBrowserApp.jsx');
+    assert.doesNotMatch(browser,/import.*(?:DriverDashboard|ActiveRideRecovery|useGeolocation|pushNotifications|main\.jsx)/);
+    assert.match(read('src/hooks/useHigoSessionWatcher.js'),/current_session_id/);
+        assert.match(read('src/App.jsx'),/useHigoSessionWatcher\(\{onNativeResume:ensureFcmRegistration\}\)/);
 });
