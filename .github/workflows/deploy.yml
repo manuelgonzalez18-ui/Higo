@@ -188,6 +188,7 @@ jobs:
           set mirror:parallel-transfer-count 1;
           open -u '$FTP_USERNAME','$FTP_PASSWORD' '$FTP_SERVER';
           mirror --reverse --verbose --parallel=1 --no-perms --ignore-time --exclude-glob .ftp-deploy-sync-state.json --exclude '(^|\/)\.builds(\/|$)' ./dist/ ./;
+          put -O ./assets/ ./dist/assets/index.js;
           put -O ./ ./dist/index.html;
           put -O ./ ./dist/.htaccess;
           " || [ $attempt -ge $max ]; do
