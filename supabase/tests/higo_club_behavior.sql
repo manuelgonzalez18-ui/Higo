@@ -46,15 +46,30 @@ begin
  end;
  raise exception 'Club receipt test expected denial';
 end $$;
+create function pg_temp.hc_insight_denied(a text,d jsonb,expected text) returns void language plpgsql as $$
+begin
+ begin
+   perform public.higo_club_insights(a,d);
+ exception when others then
+   if position(expected in sqlerrm)=0 then raise; end if;
+   return;
+ end;
+ raise exception 'Club insights expected denial on %',a;
+end $$;
 set local role authenticated;
 do $$
 declare
   admin jsonb; v jsonb; f jsonb; c jsonb; ticket jsonb; check1 jsonb; result jsonb;
   note jsonb:='{"reason":"Control de calidad"}'; venue text; other_venue text; offid text; second text; city text;
   event_id text; campaign text; d date; testop text:='hc-test-3@example.invalid';
-  receipt jsonb; confirmed_id uuid;
+  receipt jsonb; confirmed_id uuid; report jsonb; ticket_case jsonb; cid text;
 begin
  if has_function_privilege('anon','public.higo_club_rpc(text,jsonb)','execute') or
+    has_function_privilege('anon','public.higo_club_insights(text,jsonb)','execute') or
+    has_function_privilege('anon','higo_club.insights(text,jsonb)','execute') or
+    has_function_privilege('authenticated','higo_club.renewal_metrics(timestamptz,timestamptz,timestamptz)','execute') or
+    has_function_privilege('authenticated','higo_club.venue_metrics(uuid,timestamptz,timestamptz,boolean)','execute') or
+    has_table_privilege('authenticated','higo_club.cases','select,insert,update,delete') or
     has_function_privilege('anon','public.higo_club_receipts(uuid,uuid)','execute') or
     has_function_privilege('anon','higo_club.receipts(uuid,uuid)','execute') or
     has_table_privilege('authenticated','higo_club.claims','select,insert,update,delete') or
@@ -123,6 +138,17 @@ begin
     raise exception 'Scoped receipt fields or amount';
  end if;
  if jsonb_array_length(public.higo_club_receipts(venue::uuid,null)->'receipts')<>1 then raise exception 'Store history'; end if;
+ report:=public.higo_club_insights('venue',jsonb_build_object('venue',venue));
+ if (report#>>'{site,confirmed}')::int<>1 or (report#>>'{site,saving}')::int<>100 or
+    (report#>>'{site,net}')::int<>400 or (report#>>'{site,drivers}')::int<>1 or
+    (report->'site') ?| array['driver_id','subsidy','merchant','proof','pin'] or not exists (
+      select 1 from jsonb_array_elements(report->'inventory') x where x->>'id'=offid
+        and (x->>'confirmed')::int=1 and (x->>'held')::int=0 and (x->>'remaining')::int=2) then
+    raise exception 'Venue insights scope, cost or capacity';
+ end if;
+ perform pg_temp.hc_insight_denied('venue',jsonb_build_object('venue',other_venue),'club_operator_required');
+ perform pg_temp.hc_insight_denied('admin','{}','admin_permission_denied');
+ perform pg_temp.hc_insight_denied('case_list','{}','admin_permission_denied');
  perform pg_temp.hc_receipt_denied(null,confirmed_id,'club_operator_required');
  perform pg_temp.hc_as(5);
  if jsonb_array_length(public.higo_club_receipts(other_venue::uuid,confirmed_id)->'receipts')<>0 then
@@ -136,6 +162,38 @@ begin
  perform pg_temp.hc_as(2);
  perform pg_temp.hc_receipt_denied(venue::uuid,confirmed_id,'club_operator_required');
  if (public.higo_club_rpc('catalog')->>'savings')::int<>100 then raise exception 'Savings'; end if;
+ report:=public.higo_club_insights('driver');
+ if (report#>>'{metrics,saving}')::int<>100 or (report#>>'{metrics,confirmed}')::int<>1
+    or (report#>>'{metrics,total_confirmed}')::int<>1 or jsonb_array_length(report->'cases')<>0 then
+    raise exception 'Driver insights';
+ end if;
+ ticket_case:=public.higo_club_insights('case_create',jsonb_build_object('claim',confirmed_id,'category','discount','description','El descuento no fue respetado.'));
+ cid:=ticket_case->>'id';
+ if cid is null or public.higo_club_insights('case_create',jsonb_build_object('claim',confirmed_id,'category','other','description','Un segundo intento de registro.'))->>'id'<>cid then
+    raise exception 'Case creation idempotency';
+ end if;
+ if jsonb_array_length(public.higo_club_insights('driver')->'cases')<>1 then raise exception 'Driver case list'; end if;
+ perform pg_temp.hc_as(4);
+ perform pg_temp.hc_insight_denied('case_create',jsonb_build_object('claim',confirmed_id,'category','discount','description','Un canje de otra cuenta.'),'No se encontró');
+ if jsonb_array_length(public.higo_club_insights('driver')->'cases')<>0 then raise exception 'Driver case isolation'; end if;
+ perform pg_temp.hc_insight_denied('case_state',jsonb_build_object('case',cid,'status','resolved','expected','open','reason','No permitido'),'admin_permission_denied');
+ perform pg_temp.hc_as(1);
+ report:=public.higo_club_insights('case_list',jsonb_build_object('reference',confirmed_id));
+ if jsonb_array_length(report->'cases')<>1 or report#>>'{cases,0,description}'<>'El descuento no fue respetado.' then raise exception 'Case search'; end if;
+ perform pg_temp.hc_insight_denied('case_state',jsonb_build_object('case',cid,'status','in_review','expected','open'),'respuesta');
+ perform public.higo_club_insights('case_state',jsonb_build_object('case',cid,'status','in_review','expected','open','reason','Estamos revisando el caso.'));
+ perform pg_temp.hc_insight_denied('case_state',jsonb_build_object('case',cid,'status','resolved','expected','open','reason','Cambio obsoleto'),'cambió');
+ perform public.higo_club_insights('case_state',jsonb_build_object('case',cid,'status','resolved','expected','in_review','reason','Se revisó con el aliado.'));
+ report:=public.higo_club_insights('admin');
+ if not exists(select 1 from jsonb_array_elements(report->'sites') x where x->>'id'=venue and (x->>'confirmed')::int=1
+    and (x->>'merchant')::int=100 and (x->>'subsidy')::int=0) or (report#>>'{case_counts,resolved}')::int<1 then
+    raise exception 'Admin insights';
+ end if;
+ perform pg_temp.hc_as(2);
+ report:=public.higo_club_insights('driver');
+ if report#>>'{cases,0,status}'<>'resolved' or report#>>'{cases,0,response}'<>'Se revisó con el aliado.' or
+    (report#>>'{metrics,total_saving}')::int<>100 then raise exception 'Driver resolution or unchanged saving'; end if;
+
  perform pg_temp.hc_denied('issue',jsonb_build_object('offer',second),'plazo');
  ticket:=public.higo_club_rpc('reserve',jsonb_build_object('offer',event_id));
  perform public.higo_club_rpc('issue',jsonb_build_object('offer',event_id));
@@ -169,8 +227,33 @@ begin
  perform pg_temp.hc_denied('confirm',jsonb_build_object('venue',venue,'claim',c->>'id','proof',check1->>'proof'),'club_operator_required');
  if jsonb_array_length(public.higo_club_rpc('stores')->'stores')<>0 then raise exception 'Revocation'; end if;
  perform pg_temp.hc_receipt_denied(venue::uuid,confirmed_id,'club_operator_required');
+ perform pg_temp.hc_insight_denied('venue',jsonb_build_object('venue',venue),'club_operator_required');
 end $$;
 reset role;
+-- Verify renewal math with a complete earlier month and baseline deltas.
+do $$
+declare
+  first_day timestamptz; end_day timestamptz; expiration timestamptz; o uuid; before_stats jsonb; after_stats jsonb; d2 uuid:='ba000000-0010-4000-a100-000000000002'; d4 uuid:='ba000000-0010-4000-a100-000000000004';
+begin
+  first_day:=(date_trunc('month',now() at time zone 'America/Caracas')-interval '1 month') at time zone 'America/Caracas';
+  end_day:=date_trunc('month',now() at time zone 'America/Caracas') at time zone 'America/Caracas';
+  expiration:=first_day+interval '10 days';
+  before_stats:=higo_club.renewal_metrics(first_day,end_day,now());
+  select id into o from higo_club.offers where title='Lavado CI' limit 1;
+  insert into higo_club.claims(offer_id,driver_id,vehicle,price,saving,subsidy,reserved_at,valid_until,redeemed_at)
+  values(o,d2,'moto',500,100,0,expiration-interval '1 day',expiration-interval '1 day'+interval '5 minutes',expiration-interval '1 day');
+  insert into public.driver_memberships(driver_id,plan,period,amount,paid_at,expires_at,status,payment_method)
+  values(d2,'moto','weekly',4,expiration-interval '7 days',expiration,'expired','cash'),
+        (d2,'moto','weekly',4,expiration+interval '1 day',expiration+interval '8 days','expired','cash'),
+        (d4,'standard','monthly',25,expiration-interval '30 days',expiration,'expired','cash');
+  after_stats:=higo_club.renewal_metrics(first_day,end_day,now());
+  if (after_stats->>'club_total')::int<>(before_stats->>'club_total')::int+1 or
+     (after_stats->>'club_renewed')::int<>(before_stats->>'club_renewed')::int+1 or
+     (after_stats->>'other_total')::int<>(before_stats->>'other_total')::int+1 or
+     (after_stats->>'other_renewed')::int<>(before_stats->>'other_renewed')::int then
+     raise exception 'Renewal cohort: before %, after %', before_stats, after_stats;
+  end if;
+end $$;
 select 'club_behavior_passed' as test, count(*) as confirmed, sum(saving) as savings_cents,
        sum(subsidy) as higo_cents, (select count(*) from higo_club.venues) as venues
 from higo_club.claims where redeemed_at is not null;

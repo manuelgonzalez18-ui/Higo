@@ -171,3 +171,92 @@ describe('Higo Club', () => {
         expect(container.textContent).toContain('Aporte del comercio $1,00');
     });
 });
+
+describe('Higo Club indicadores y reclamos', () => {
+    const ref='00000000-0000-4000-a000-000000000001';
+    const cid='00000000-0000-4000-a000-000000000002';
+    const history=[{id:ref,title:'Lavado',shop:'Centro',kind:'wash',saving:100,redeemed_at:'2026-12-18T14:31:00Z'}];
+    const caseRow={id:cid,claim_id:ref,title:'Lavado',shop:'Centro',category:'discount',description:'El precio no coincidió.',status:'open',created_at:'2026-12-18T14:31:00Z',updated_at:'2026-12-18T14:31:00Z'};
+    const site={id:'store',shop:'Centro',municipality:'Brión',confirmed:1,drivers:1,repeat_drivers:0,net:400,saving:100,tickets:0};
+    const inventory=[{id:'offer',venue:'store',title:'Lavado',shop:'Centro',municipality:'Brión',capacity:2,confirmed:1,held:0,remaining:1,state:'active',days_left:3,ends:'2026-12-21'}];
+    async function typeText(el, value) {
+        const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        await act(async ()=>{
+            Object.getOwnPropertyDescriptor(proto,'value').set.call(el,value);
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+        });
+    }
+    it('shows verified monthly savings and records a single claim-scoped complaint', async()=>{
+        let cases=[];
+        rpc.mockImplementation((fn,{p_action,p_data})=>{
+            if(fn==='higo_club_rpc') return result({...catalog,history,savings:100});
+            if(p_action==='case_create'){
+                expect(p_data).toEqual({claim:ref,category:'discount',description:'El precio no coincidió.'});
+                cases=[caseRow];return result({ok:true,id:cid,status:'open'});
+            }
+            if(p_action==='driver') return result({month:'2026-12',today:'2026-12-18',metrics:{saving:100,confirmed:1,tickets:0,total_confirmed:1},cases});
+        });
+        await render('catalog');
+        await act(async()=>button('Ver ahorro mensual').click());
+        expect(container.textContent).toContain('Ahorro del mes');
+        expect(container.textContent).toContain('$1,00');
+        await act(async()=>button('Reportar problema').click());
+        await typeText(container.querySelector('textarea'),'El precio no coincidió.');
+        await act(async()=>button('Enviar reclamo').click());
+        expect(container.textContent).toContain('Reclamo: Recibido');
+        expect(container.textContent).toContain(cid);
+        expect(rpc.mock.calls.filter(([,a])=>a.p_action==='case_create')).toHaveLength(1);
+        expect(button('Reportar problema')).toBeUndefined();
+    });
+    it('shows only the chosen venue and displays low-capacity and closing alerts',async()=>{
+        rpc.mockImplementation((fn,{p_action,p_data})=>{
+            if(fn==='higo_club_rpc') return result({stores:[{id:'store',shop:'Centro',municipality:'Brión'}]});
+            expect(p_action).toBe('venue');expect(p_data.venue).toBe('store');
+            return result({month:'2026-12',today:'2026-12-18',site,inventory});
+        });
+        await render('stores');
+        await act(async()=>button('Ver rendimiento y cupos').click());
+        expect(container.textContent).toContain('Importe neto de canjes');
+        expect(container.textContent).toContain('$4,00');
+        expect(container.textContent).toContain('Próximo a vencer');
+        expect(container.textContent).toContain('Pocos cupos disponibles');
+        expect(container.textContent).not.toContain('Subsidio Higo');
+        expect(rpc).toHaveBeenLastCalledWith('higo_club_insights',{p_action:'venue',p_data:{venue:'store',month:''}});
+    });
+    it('shows sample sizes and avoids claiming renewal causality',async()=>{
+        rpc.mockImplementation((fn,{p_action})=>{
+            if(fn==='higo_club_rpc') return result({today:'2026-12-18',venues:[],offers:[],cities:[]});
+            expect(p_action).toBe('admin');
+            return result({today:'2026-12-18',month:'2026-12',metrics:{confirmed:1,drivers:1,saving:100,merchant:100,subsidy:0,net:400,tickets:0},
+                sites:[{...site,merchant:100,subsidy:0}],inventory,renewal:{club_total:1,club_renewed:1,other_total:0,other_renewed:0},
+                case_counts:{open:1,in_review:0,resolved:0}});
+        });
+        await render('admin');
+        await act(async()=>button('Indicadores').click());
+        expect(container.textContent).toContain('100%');
+        expect(container.textContent).toContain('Sin muestra');
+        expect(container.textContent).toContain('La muestra es insuficiente');
+        expect(container.textContent).toContain('Comparación descriptiva, no causal');
+        expect(container.textContent).toContain('Reclamos pendientes');
+    });
+    it('saves an audited case response with the prior state, without a payment action',async()=>{
+        let row={...caseRow,municipality:'Brión'};
+        rpc.mockImplementation((fn,{p_action,p_data})=>{
+            if(fn==='higo_club_rpc') return result({today:'2026-12-18',venues:[],offers:[],cities:[]});
+            if(p_action==='case_list') return result({cases:[row],more:false});
+            if(p_action==='case_state'){
+                expect(p_data).toEqual({case:cid,expected:'open',status:'in_review',reason:'Estamos revisando el caso.'});
+                row={...row,status:'in_review',response:p_data.reason};
+                return result({ok:true,id:cid,status:'in_review'});
+            }
+        });
+        await render('admin');
+        await act(async()=>button('Reclamos').click());
+        container.querySelector('details').open=true;
+        await typeText(container.querySelector('textarea'),'Estamos revisando el caso.');
+        await act(async()=>button('Guardar respuesta').click());
+        expect(container.textContent).toContain('En revisión');
+        expect(container.textContent).toContain('Estamos revisando el caso.');
+        expect(rpc.mock.calls.filter(([,a])=>a.p_action==='case_state')).toHaveLength(1);
+    });
+});

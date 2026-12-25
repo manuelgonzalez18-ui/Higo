@@ -4,6 +4,7 @@ import { supabase } from '../services/supabase';
 import AdminNav from '../components/AdminNav';
 import AdminClub from './AdminClub';
 import ReceiptLookup from './ReceiptLookup';
+import { DriverActivity, VenueInsights } from './ClubInsights';
 import { day, local, money, reasonFor, unavailable, vehicles, kinds } from './rules.mjs';
 import './club.css';
 
@@ -13,7 +14,9 @@ async function request(action, payload = {}) {
     try {
         const call = action === 'receipts'
             ? supabase.rpc('higo_club_receipts', {p_venue: payload.venue || null, p_reference: payload.reference || null})
-            : supabase.rpc('higo_club_rpc', { p_action: action, p_data: payload });
+            : action === 'insights'
+                ? supabase.rpc('higo_club_insights', {p_action: payload.action, p_data: Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'action'))})
+                : supabase.rpc('higo_club_rpc', { p_action: action, p_data: payload });
         const task = typeof call.abortSignal === 'function' ? call.abortSignal(controller.signal) : call;
         const {data, error} = await Promise.race([task, new Promise((_, reject) => {
             timer = setTimeout(() => {
@@ -103,7 +106,7 @@ function Content({view}) {
             {message && <p role="status">{message}</p>}
         </div>
         {data && <fieldset disabled={busy}>
-            {view === 'admin' && <AdminClub data={data} execute={execute} />}
+            {view === 'admin' && <AdminClub data={data} execute={execute} request={request} />}
             {view === 'catalog' && <Catalog data={data} execute={execute} />}
             {view === 'stores' && <Stores data={data} execute={execute} />}
         </fieldset>}
@@ -160,12 +163,7 @@ function Catalog({data, execute}) {
                 </>}
             </section>;
         })}</div>
-        <h3>Mis canjes</h3>
-        {data.history.length === 0 && <p>Todavía no has utilizado beneficios.</p>}
-        {data.history.map(item => <section key={item.id}>
-            <b>{item.title} · {item.kind === 'event' ? 'Entrada' : money(item.saving)}</b>
-            <p>{item.shop} · {local(item.redeemed_at)}</p><small>Referencia {item.id}</small>
-        </section>)}
+        <DriverActivity data={data} request={request} />
     </>;
 }
 
@@ -179,6 +177,7 @@ function Stores({data, execute}) {
         </select></label>
         <Validation key={venue} venue={venue} execute={execute} />
         <ReceiptLookup key={'history-' + venue} venue={venue} execute={execute} />
+        <VenueInsights key={'metrics-' + venue} venue={venue} request={request} />
     </section>;
 }
 

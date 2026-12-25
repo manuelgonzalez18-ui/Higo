@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import ReceiptLookup from './ReceiptLookup';
+import { AdminInsights, AdminCases } from './ClubInsights';
 import { cents, day, local, money, normalizeOffer, kinds, vehicles } from './rules.mjs';
 
 function Action({children, action, label, execute, fixed = {}, done}) {
@@ -176,12 +177,14 @@ function Costs({data, execute}) {
     </>;
 }
 
-export default function AdminClub({data, execute}) {
+export default function AdminClub({data, execute, request}) {
     const [tab, select] = useState('Aliados');
     return <>
-        <div className="hc-tabs">{['Aliados','Costos','Actividad'].map(t =>
+        <div className="hc-tabs">{['Aliados','Indicadores','Reclamos','Costos','Actividad'].map(t =>
             <button key={t} aria-pressed={t === tab} onClick={() => select(t)}>{t}</button>)}</div>
         {tab === 'Aliados' && <Partners data={data} execute={execute} />}
+        {tab === 'Indicadores' && <AdminInsights request={request} />}
+        {tab === 'Reclamos' && <AdminCases request={request} />}
         {tab === 'Costos' && <Costs data={data} execute={execute} />}
         {tab === 'Actividad' && <><section><ReceiptLookup execute={execute} admin /></section><div className="hc-grid">
             <section><h3>Últimos canjes</h3>

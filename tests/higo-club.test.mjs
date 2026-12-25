@@ -99,3 +99,28 @@ test('receipt lookup is read-only and bound to authentication and venue assignme
     assert.match(read('src/club/ClubPage.jsx'),/reference:claim\.id/);
     assert.match(reasonFor({message:'club_timeout'}),/no respondió a tiempo/);
 });
+
+test('insights and complaints remain private and do not mutate canjes or payments', () => {
+    const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    const sql=read('supabase/migrations/20261225052000_higo_club_insights.sql');
+    assert.match(sql,/alter table higo_club\.cases enable row level security/);
+    assert.match(sql,/claim_id uuid not null unique/);
+    assert.match(sql,/on conflict\(claim_id\) do nothing/);
+    assert.match(sql,/x\.id=ref and x\.driver_id=actor and x\.redeemed_at is not null/);
+    assert.match(sql,/op\.user_id=actor and op\.venue_id=venue/);
+    assert.match(sql,/higo_assert_admin\('manage_promos',true\)/);
+    assert.match(sql,/row_case\.status is distinct from expected/);
+    assert.match(sql,/public\.admin_audit_log/);
+    assert.match(sql,/security invoker set search_path='' as \$\$\s*select higo_club\.insights/);
+    assert.doesNotMatch(sql,/\b(update|insert into|delete from)\s+(higo_club\.claims|public\.driver_memberships)/i);
+    assert.match(read('src/club/ClubPage.jsx'),/rpc\('higo_club_insights'/);
+});
+
+test('renewal comparison waits for a complete observation window and counts drivers once',()=>{
+    const sql=readFileSync(new URL('../supabase/migrations/20261225052000_higo_club_insights.sql',import.meta.url),'utf8');
+    assert.match(sql,/distinct on \(dm\.driver_id\)/);
+    assert.match(sql,/dm\.expires_at<=p_at-interval '7 days'/);
+    assert.match(sql,/x\.redeemed_at<b\.expires_at/);
+    assert.match(sql,/n\.expires_at>b\.expires_at/);
+    assert.match(sql,/n\.voided_at is null/);
+});
