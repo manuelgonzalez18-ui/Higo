@@ -18,3 +18,10 @@ export function clubLoginDestination(enabled, target) {
     if (target === 'aliados') return '/club/aliados';
     return null;
 }
+
+// Explicit Club navigation wins over global active-trip recovery. Match the
+// route boundary, not unrelated names such as /clubhouse.
+export function isClubRouteHash(hash) {
+    const path = (hash || '').split('?')[0];
+    return path === '#/club' || path.startsWith('#/club/');
+}

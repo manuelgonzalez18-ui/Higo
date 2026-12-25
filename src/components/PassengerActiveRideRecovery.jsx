@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { supabase } from '../services/supabase';
+import { isClubRouteHash } from '../club/entry.mjs';
 
 const ACTIVE_RIDE_STATUSES = ['requested', 'accepted', 'in_progress', 'arrived_at_dropoff'];
 const SKIP_HASH_PREFIXES = [
@@ -18,7 +19,7 @@ const SKIP_HASH_PREFIXES = [
 const shouldSkipRecovery = () => {
     if (typeof window === 'undefined') return true;
     const currentHash = window.location.hash.split('?')[0] || '#/';
-    return SKIP_HASH_PREFIXES.some((prefix) => currentHash.startsWith(prefix));
+    return isClubRouteHash(currentHash) || SKIP_HASH_PREFIXES.some((prefix) => currentHash.startsWith(prefix));
 };
 
 /**
@@ -60,7 +61,9 @@ export default function PassengerActiveRideRecovery() {
                     .limit(1)
                     .maybeSingle();
 
-                if (disposed || error || !ride?.id) return;
+                // A route change during the asynchronous profile/ride lookup must
+                // not pull the user out of a protected screen, including Higo Club.
+                if (disposed || shouldSkipRecovery() || error || !ride?.id) return;
                 if (String(lastRedirectedRideRef.current || '') === String(ride.id)) return;
 
                 lastRedirectedRideRef.current = ride.id;
