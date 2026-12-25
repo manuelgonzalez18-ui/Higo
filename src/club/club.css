@@ -49,3 +49,6 @@
 .hc .hc-warning{color:#ffd998;background:#4a301a;border-radius:10px;padding:5px 9px;font-size:.83rem;font-weight:700;justify-self:start}
 .hc textarea{width:100%;min-width:0;color:white;background:#0b1529;border:1px solid #42587b;font:inherit;font-size:1rem;border-radius:12px;padding:11px;resize:vertical;min-height:85px}
 .hc .hc-case-form{padding:12px;border-radius:12px;background:#101b30}
+
+
+.hc .hc-guide{list-style:decimal;padding-left:22px;display:grid;gap:10px;color:#d9e6fb}

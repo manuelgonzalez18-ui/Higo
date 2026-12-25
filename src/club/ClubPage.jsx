@@ -4,6 +4,7 @@ import { supabase } from '../services/supabase';
 import AdminNav from '../components/AdminNav';
 import AdminClub from './AdminClub';
 import ReceiptLookup from './ReceiptLookup';
+import AllyWelcome from './AllyWelcome';
 import { DriverActivity, VenueInsights } from './ClubInsights';
 import { day, local, money, reasonFor, unavailable, vehicles, kinds } from './rules.mjs';
 import './club.css';
@@ -197,6 +198,7 @@ function Stores({data, execute}) {
         <label>Sede<select value={venue} onChange={e => setChoice(e.target.value)}>
             {data.stores.map(v => <option value={v.id} key={v.id}>{v.shop} · {v.address} · {v.municipality}</option>)}
         </select></label>
+        <details><summary>Guía para comercios aliados</summary><AllyWelcome /></details>
         <Validation key={venue} venue={venue} execute={execute} />
         <ReceiptLookup key={'history-' + venue} venue={venue} execute={execute} />
         <VenueInsights key={'metrics-' + venue} venue={venue} request={request} />
@@ -257,4 +259,5 @@ function Validation({venue, execute}) {
         <button className="quiet" onClick={() => { setItem(null); setUncertain(false); }}>{item.confirmed ? 'Otro canje' : uncertain ? 'Volver al historial (no cobrar de nuevo)' : 'Volver sin confirmar'}</button>
     </>;
 }
+
 

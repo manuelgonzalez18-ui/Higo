@@ -8,6 +8,8 @@ import './club.css';
 
 const AuthPage = lazy(() => import('../pages/AuthPage'));
 const ClubPage = lazy(() => import('./ClubPage'));
+const AllyEnrollment = lazy(() => import('./AllyEnrollment'));
+const AllyWelcomePage = lazy(() => import('./AllyEnrollment').then(m => ({default:m.AllyWelcomePage})));
 
 function ClubLoginOnly() {
     const target = new URLSearchParams(useLocation().search).get('club');
@@ -20,6 +22,8 @@ export function ClubBrowserRoutes() {
     return <Routes>
         <Route path="/club" element={<ClubPage key="catalog" view="catalog" />} />
         <Route path="/club/aliados" element={<ClubPage key="stores" view="stores" />} />
+        <Route path="/club/invitacion" element={<AllyEnrollment />} />
+        <Route path="/club/bienvenida" element={<AllyWelcomePage />} />
         <Route path="/auth" element={<ClubLoginOnly />} />
         <Route path="*" element={<Navigate to="/club" replace />} />
     </Routes>;
@@ -40,3 +44,4 @@ export default function ClubBrowserApp() {
     </main></div>;
     return <ActiveClubBrowserApp />;
 }
+
