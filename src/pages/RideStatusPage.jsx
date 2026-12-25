@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../services/supabase';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import InteractiveMap from '../components/InteractiveMap';
+import '../styles/passengerSafeArea.css';
 import { triggerEmergencyAlert } from '../utils/triggerEmergencyAlert';
 import { toast } from '../components/Toast';
 import { useFabLift } from '../hooks/useFabLift';
@@ -562,7 +563,7 @@ const RideStatusPage = () => {
     if (!ride) return <div className="h-screen flex items-center justify-center bg-[#0F1014] text-white">Loading...</div>;
 
     return (
-        <div className="h-screen bg-[#0F1014] relative overflow-hidden font-sans text-white">
+        <div data-passenger-native={Capacitor.isNativePlatform()} className="passenger-safe-layout h-screen bg-[#0F1014] relative overflow-hidden font-sans text-white">
 
             {/* Map Grid Background -> Real Map */}
             <div className="absolute inset-0 z-0">
@@ -603,7 +604,7 @@ const RideStatusPage = () => {
             <div className="absolute inset-0 bg-black/10 pointer-events-none"></div>
 
             {/* Top Bar */}
-            <div className="absolute top-6 left-6 right-6 z-20 flex justify-between items-start">
+            <div className="passenger-tracking-topbar absolute z-20 flex justify-between items-start">
                 <button onClick={() => navigate(-1)} className="w-12 h-12 bg-[#1A1E29] border border-white/5 rounded-full flex items-center justify-center shadow-lg active:scale-95 transition-transform">
                     <span className="material-symbols-outlined text-white">arrow_back</span>
                 </button>
@@ -630,7 +631,7 @@ const RideStatusPage = () => {
                 conductor ya marcó llegada (arrived_at_pickup_at) y el viaje aún
                 no arranca (status 'accepted'). Al iniciar el viaje desaparece. */}
             {ride?.arrived_at_pickup_at && ride?.status === 'accepted' && (
-                <div className="absolute top-24 left-4 right-4 z-20 flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
+                <div className="passenger-tracking-banner absolute z-20 flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
                     <div className="bg-blue-600 text-white rounded-2xl px-4 py-3 shadow-2xl shadow-blue-500/40 flex items-center gap-3 max-w-md w-full">
                         <span className="material-symbols-outlined text-3xl shrink-0">directions_car</span>
                         <div className="min-w-0">
@@ -650,7 +651,7 @@ const RideStatusPage = () => {
             {/* Banner de viaje iniciado: mismo estilo nativo que el de llegada.
                 Aparece cuando el viaje arranca (status 'in_progress'). */}
             {ride?.status === 'in_progress' && (
-                <div className="absolute top-24 left-4 right-4 z-20 flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
+                <div className="passenger-tracking-banner absolute z-20 flex justify-center animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-none">
                     <div className="bg-blue-600 text-white rounded-2xl px-4 py-3 shadow-2xl shadow-blue-500/40 flex items-center gap-3 max-w-md w-full">
                         <span className="material-symbols-outlined text-3xl shrink-0">{isDelivery ? 'local_shipping' : 'directions_car'}</span>
                         <div className="min-w-0">
